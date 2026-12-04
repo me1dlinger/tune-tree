@@ -13,3 +13,8 @@ python/config.py
 .trae
 music
 .codefree
+
+.venv
+
+# 本地测试音乐库（不要提交）
+/test

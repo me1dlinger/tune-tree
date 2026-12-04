@@ -18,7 +18,8 @@
     <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;500&family=IBM+Plex+Sans:wght@300;400;500;600&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet">
   </noscript>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-  <link rel="stylesheet" href="static/css/main.css?v=9">
+  <link rel="stylesheet" href="static/css/main.css?v=10">
+  <link rel="stylesheet" href="static/css/ttml.css?v=2">
 </head>
 
 <body>
@@ -522,6 +523,137 @@
     </div>
   </div>
 
+  <!-- TTML EDITOR MODAL -->
+  <div class="modal-overlay" id="ttml-editor-modal">
+    <div class="modal ttml-modal" id="ttml-editor-root">
+      <header class="ttml-header">
+        <div class="ttml-head-left">
+          <span class="ttml-logo"><i class="bi bi-music-note-beamed"></i></span>
+          <div class="ttml-head-text">
+            <div class="ttml-title-row">
+              <span class="ttml-title" id="ttml-editor-title"></span>
+              <span class="ttml-chip muted" id="ttml-format-chip"></span>
+              <span class="ttml-dirty" id="ttml-dirty-dot" title="有未保存的修改"></span>
+            </div>
+            <div class="ttml-sub" id="ttml-editor-sub"></div>
+          </div>
+        </div>
+        <div class="ttml-head-tabs" role="tablist">
+          <button class="ttml-tab active" id="ttml-mode-edit" role="tab">编辑</button>
+          <button class="ttml-tab" id="ttml-mode-preview" role="tab">预览</button>
+        </div>
+        <div class="ttml-head-actions">
+          <button class="toolbar-btn" id="ttml-search-btn" title="搜索 TTML 歌词 (Ctrl+F)">
+            <i class="bi bi-search"></i><span>搜索</span>
+          </button>
+          <button class="toolbar-btn" id="ttml-import-btn" title="导入歌词">
+            <i class="bi bi-box-arrow-in-down"></i><span>导入</span>
+          </button>
+          <button class="toolbar-btn icon-only" id="ttml-copy-btn" title="复制 TTML">
+            <i class="bi bi-clipboard"></i>
+          </button>
+          <button class="toolbar-btn icon-only" id="ttml-export-btn" title="导出 .ttml">
+            <i class="bi bi-download"></i>
+          </button>
+          <button class="toolbar-btn primary" id="ttml-save" title="保存 (Ctrl+S)">
+            <i class="bi bi-check2"></i><span>保存</span>
+          </button>
+          <button class="ttml-close" id="ttml-editor-close" aria-label="关闭">✕</button>
+        </div>
+      </header>
+
+      <div class="ttml-main">
+        <section class="ttml-editor-col">
+          <div class="ttml-timeline-wrap" id="ttml-timeline-wrap">
+            <canvas id="ttml-timeline-canvas"></canvas>
+          </div>
+          <div class="ttml-line-list" id="ttml-line-list"></div>
+          <div class="ttml-inspector" id="ttml-inspector"></div>
+        </section>
+        <section class="ttml-preview-col">
+          <div class="ttml-preview-stage" id="ttml-preview-stage"></div>
+        </section>
+      </div>
+
+      <footer class="ttml-transport">
+        <div class="ttml-transport-left">
+          <button class="ttml-play" id="ttml-play" title="播放 / 暂停 (Space)"><i class="bi bi-play-fill"></i></button>
+          <div class="ttml-clock">
+            <span id="ttml-time-current">00:00.000</span>
+            <span class="ttml-clock-sep">/</span>
+            <span id="ttml-time-total">00:00.000</span>
+          </div>
+        </div>
+        <div class="ttml-progress" id="ttml-progress-bar">
+          <div class="ttml-progress-fill" id="ttml-progress-fill"></div>
+        </div>
+        <div class="ttml-transport-right">
+          <div class="ttml-stamp-group">
+            <button id="ttml-stamp-start" title="标记起点 (F)"><b>F</b><i>起</i></button>
+            <button id="ttml-stamp-join" title="连缀到下一字 (G)"><b>G</b><i>连</i></button>
+            <button id="ttml-stamp-end" title="标记终点并前进 (H)"><b>H</b><i>止</i></button>
+          </div>
+          <select id="ttml-speed" class="ttml-speed" title="播放速度">
+            <option value="0.5">0.5×</option>
+            <option value="0.75">0.75×</option>
+            <option value="1" selected>1×</option>
+            <option value="1.25">1.25×</option>
+            <option value="1.5">1.5×</option>
+          </select>
+          <label class="ttml-toggle"><input type="checkbox" id="ttml-autoscroll" checked><span>跟随</span></label>
+          <div class="ttml-undo-group">
+            <button id="ttml-undo" title="撤销 (Ctrl+Z)"><i class="bi bi-arrow-counterclockwise"></i></button>
+            <button id="ttml-redo" title="重做 (Ctrl+Y)"><i class="bi bi-arrow-clockwise"></i></button>
+          </div>
+          <span class="ttml-stats" id="ttml-stats"></span>
+        </div>
+      </footer>
+
+      <!-- 导入抽屉 -->
+      <div class="ttml-drawer ttml-import-panel" id="ttml-import-panel">
+        <div class="ttml-drawer-head">
+          <div class="ttml-drawer-title">导入歌词</div>
+          <button class="ttml-close" id="ttml-import-cancel">✕</button>
+        </div>
+        <div class="ttml-import-tabs">
+          <button class="ttml-import-tab active" id="ttml-import-tab-text">粘贴文本</button>
+          <button class="ttml-import-tab" id="ttml-import-tab-file">选择文件</button>
+        </div>
+        <div class="ttml-import-body" id="ttml-import-body-text">
+          <textarea class="ttml-textarea" id="ttml-import-text" spellcheck="false"
+            placeholder="粘贴 TTML 文本（&lt;tt ...&gt;）"></textarea>
+        </div>
+        <div class="ttml-import-body" id="ttml-import-body-file" style="display:none">
+          <label class="ttml-file-drop">
+            <i class="bi bi-file-earmark-text"></i>
+            <span>选择 .ttml / .xml</span>
+            <input type="file" id="ttml-import-file" accept=".ttml,.xml" hidden>
+          </label>
+        </div>
+        <div class="ttml-import-hint" id="ttml-import-hint">仅支持 TTML</div>
+        <div class="ttml-drawer-foot">
+          <button class="toolbar-btn primary" id="ttml-import-apply">应用</button>
+        </div>
+      </div>
+
+      <!-- 搜索抽屉 -->
+      <div class="ttml-drawer ttml-search-panel" id="ttml-search-panel">
+        <div class="ttml-drawer-head">
+          <div class="ttml-drawer-title">搜索 TTML</div>
+          <button class="ttml-close" id="ttml-search-close">✕</button>
+        </div>
+        <form class="ttml-search-form" id="ttml-search-form">
+          <i class="bi bi-search"></i>
+          <input id="ttml-search-input" placeholder="标题 艺术家" autocomplete="off">
+          <button type="submit" class="toolbar-btn">搜索</button>
+        </form>
+        <div class="ttml-search-status" id="ttml-search-status"></div>
+        <div class="ttml-search-results" id="ttml-search-results"></div>
+        <div class="ttml-search-preview" id="ttml-search-preview"></div>
+      </div>
+    </div>
+  </div>
+
   <!-- SETTINGS MODAL -->
   <div class="modal-overlay" id="settings-modal">
     <div class="modal settings-modal">
@@ -553,6 +685,24 @@
             </div>
           </div>
           <button class="toolbar-btn" onclick="showAddLibraryForm()"><i class="bi bi-plus-circle"></i> 添加音乐库</button>
+        </div>
+        <div class="settings-section">
+          <h3>TTML 歌词服务</h3>
+          <div class="settings-row">
+            <label class="settings-label" style="min-width:96px;">服务地址</label>
+            <input type="text" id="settings-ttml-base" class="settings-input"
+              placeholder="http://127.0.0.1:8383" style="flex:1;max-width:340px;">
+          </div>
+          <div class="settings-row">
+            <label class="settings-label" style="min-width:96px;">Token</label>
+            <input type="password" id="settings-ttml-token" class="settings-input"
+              placeholder="可选，服务未开鉴权时留空" style="flex:1;max-width:340px;">
+          </div>
+          <div class="settings-hint" id="settings-ttml-status">用于搜索 / 下载 AMLL TTML 逐字歌词（lain-ttml-api）。</div>
+          <div style="display:flex;gap:8px;">
+            <button class="toolbar-btn primary" onclick="saveTtmlConfig()">保存并测试</button>
+            <button class="toolbar-btn" onclick="loadTtmlConfig(true)">重新检测</button>
+          </div>
         </div>
         <div class="settings-section">
           <h3>任务开关</h3>
@@ -720,7 +870,7 @@
   <script defer src="static/js/modules/utils.js?v=2"></script>
   <script defer src="static/js/modules/api.js?v=3"></script>
   <script defer src="static/js/modules/state.js?v=2"></script>
-  <script defer src="static/js/modules/ui.js?v=4"></script>
+  <script defer src="static/js/modules/ui.js?v=5"></script>
   <script defer src="static/js/modules/auth.js?v=2"></script>
   <script defer src="static/js/modules/image-viewer.js?v=2"></script>
   <script defer src="static/js/modules/artist.js?v=4"></script>
@@ -731,10 +881,14 @@
   <script defer src="static/js/modules/pending.js?v=6"></script>
   <script defer src="static/js/modules/logs.js?v=2"></script>
   <script defer src="static/js/modules/format.js?v=2"></script>
-  <script defer src="static/js/modules/detail.js?v=2"></script>
+  <script defer src="static/js/modules/detail.js?v=4"></script>
   <script defer src="static/js/modules/lrc-parser.js?v=2"></script>
+  <script defer src="static/js/modules/ttml-core.js?v=2"></script>
+  <script defer src="static/js/modules/ttml-timeline.js?v=2"></script>
+  <script defer src="static/js/modules/ttml-search.js?v=2"></script>
+  <script defer src="static/js/modules/ttml-editor.js?v=3"></script>
   <script defer src="static/js/modules/lyrics-editor.js?v=2"></script>
-  <script defer src="static/js/modules/metadata-edit.js?v=4"></script>
+  <script defer src="static/js/modules/metadata-edit.js?v=5"></script>
   <script defer src="static/js/modules/batch-scrape.js?v=4"></script>
   <script defer src="static/js/modules/settings.js?v=2"></script>
   <script defer src="static/js/app.js?v=6"></script>

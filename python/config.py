@@ -69,3 +69,11 @@ DB_ROOT = os.environ.get("DB_ROOT", os.path.join(os.path.dirname(__file__), "ins
 DB_PATH = os.path.join(DB_ROOT, "library.db")
 # 会话密钥：优先读环境变量，其次生成随机值（生产环境请务必通过 SECRET_KEY 指定）
 SECRET_KEY = os.environ.get("SECRET_KEY", "") or secrets.token_hex(32)
+
+# ── TTML 逐字歌词服务（lain-ttml-api）────────────────────────────
+# 搜索与取词统一走独立服务，TuneTree 只做代理、缓存与编辑。
+TTML_API_BASE = os.environ.get("TTML_API_BASE", "").rstrip("/")
+TTML_API_TOKEN = os.environ.get("TTML_API_TOKEN", "")
+TTML_API_USERNAME = os.environ.get("TTML_API_USERNAME", "")
+TTML_API_PASSWORD = os.environ.get("TTML_API_PASSWORD", "")
+TTML_API_TIMEOUT = float(os.environ.get("TTML_API_TIMEOUT", "8"))

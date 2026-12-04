@@ -1770,6 +1770,37 @@ body {
     padding: 4px;
 }
 
+/* TTML 逐字预览：逐行展示，译文用弱化色（.detail-lyrics 的 pre-line 对块元素无影响） */
+.detail-lyrics .dl-line + .dl-line {
+    margin-top: 4px;
+}
+
+.detail-lyrics .dl-orig {
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.detail-lyrics .dl-trans {
+    color: var(--text3);
+    font-size: 11px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.detail-lyrics .detail-lyrics-empty {
+    color: var(--text3);
+    font-style: italic;
+}
+
+/* 歌词来源说明：明确区分「内嵌标签」与「TTML 边车」，避免误判 */
+.detail-lyrics-src {
+    margin: 2px 0 0 4px;
+    font-size: 10px;
+    color: var(--text3);
+    letter-spacing: 0.01em;
+}
+
 .lyrics-copy-btn {
     position: absolute;
     top: 4px;

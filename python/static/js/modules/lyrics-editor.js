@@ -62,6 +62,30 @@ function _clearCache() {
     }
 }
 
+/**
+ * 打开行级歌词编辑器并直接展开「搜索歌词」（现有 LRC 搜索，与 TTML 搜索互不影响）
+ * @param {object} track
+ */
+async function openLyricsSearch(track) {
+    let text = track.lyrics || '';
+    try {
+        const data = await GET(`/tracks/${track.id}/lyrics-state`);
+        text = data.lyrics_text || '';
+        if (data.state && data.state.format === 'ttml') {
+            // 当前是 TTML：不要用行级编辑器改写它，直接引导到 TTML 搜索
+            openTtmlEditor(track, { tab: 'search' });
+            return;
+        }
+    } catch (e) { /* 读取失败则用 track.lyrics */ }
+    openLyricsEditorModal(track, text);
+    setTimeout(() => {
+        const panel = document.getElementById('lyrics-editor-search-panel');
+        if (panel && panel.style.display === 'none' && typeof showLyricsSearchInEditor === 'function') {
+            showLyricsSearchInEditor();
+        }
+    }, 260);
+}
+
 function openLyricsEditorModal(trackOrLyrics, lyrics = null) {
     if (typeof trackOrLyrics === 'object' && trackOrLyrics !== null) {
         lyricsState.track = trackOrLyrics;

@@ -160,6 +160,13 @@ def init_db():
             UNIQUE (artist_a_id, artist_b_id)
         );
 
+        -- 通用键值设置（TTML 服务地址、token 等）
+        CREATE TABLE IF NOT EXISTS app_settings (
+            key        TEXT PRIMARY KEY,
+            value      TEXT,
+            updated_at REAL
+        );
+
         CREATE TABLE IF NOT EXISTS task_config (
             id              INTEGER PRIMARY KEY AUTOINCREMENT,
             scrape_enabled  INTEGER DEFAULT 0,
@@ -199,6 +206,7 @@ def init_db():
         "ALTER TABLE tracks ADD COLUMN album_id INTEGER;",
         "ALTER TABLE tracks ADD COLUMN track_artist TEXT;",
         "ALTER TABLE tracks ADD COLUMN library_id INTEGER;",
+        "ALTER TABLE tracks ADD COLUMN has_ttml INTEGER DEFAULT 0;",
         "ALTER TABLE artists ADD COLUMN library_id INTEGER;",
         "ALTER TABLE albums ADD COLUMN library_id INTEGER;",
         "ALTER TABLE op_log ADD COLUMN library_id INTEGER;",

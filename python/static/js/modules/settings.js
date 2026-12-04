@@ -185,6 +185,7 @@ function openSettingsModal() {
     loadTaskStatus();
     checkRunningTask();
     loadLibrarySettings();
+    loadTtmlConfig();
 }
 
 function closeSettingsModal() {
@@ -347,4 +348,62 @@ async function doDeleteLibrary(libraryId) {
     } catch (error) {
         showToast('删除失败: ' + error.message, 'error');
     }
+}
+
+/* ═══════════════════════════════════════════════════════════
+   TTML 歌词服务（lain-ttml-api）
+═══════════════════════════════════════════════════════════ */
+
+async function loadTtmlConfig(recheck) {
+  const input = document.getElementById('settings-ttml-base');
+  const tokenInput = document.getElementById('settings-ttml-token');
+  const status = document.getElementById('settings-ttml-status');
+  if (!input || !status) return;
+  try {
+    const data = await GET('/ttml/config' + (recheck ? '?recheck=1' : ''));
+    if (document.activeElement !== input) input.value = data.base || '';
+    if (tokenInput && document.activeElement !== tokenInput) tokenInput.value = '';
+    if (!data.configured) {
+      status.textContent = '未配置：逐字歌词搜索不可用';
+      status.className = 'settings-hint';
+    } else if (data.service && data.service.ok) {
+      status.textContent = `已连接 · ${(data.service.entries || 0).toLocaleString()} 条索引` +
+        (data.service.sources ? ' · ' + Object.keys(data.service.sources).join(' / ') : '');
+      status.className = 'settings-hint is-ok';
+    } else {
+      status.textContent = '已保存，但服务不可达：' + ((data.service && (data.service.error || data.service.status)) || '请检查地址');
+      status.className = 'settings-hint is-warn';
+    }
+  } catch (e) {
+    status.textContent = '读取配置失败';
+    status.className = 'settings-hint is-warn';
+  }
+}
+
+async function saveTtmlConfig() {
+  const input = document.getElementById('settings-ttml-base');
+  const tokenInput = document.getElementById('settings-ttml-token');
+  const status = document.getElementById('settings-ttml-status');
+  if (!input) return;
+  const base = (input.value || '').trim();
+  try {
+    const payload = { base: base };
+    if (tokenInput && tokenInput.value) payload.token = tokenInput.value;
+    const data = await PUT('/ttml/config', payload);
+    if (data.configured && data.service && data.service.ok) {
+      status.textContent = `已连接 · ${(data.service.entries || 0).toLocaleString()} 条索引`;
+      status.className = 'settings-hint is-ok';
+      showToast('TTML 服务已连接', 'success');
+    } else {
+      status.textContent = '已保存，但服务不可达：' + ((data.service && (data.service.error || data.service.status)) || '请检查地址');
+      status.className = 'settings-hint is-warn';
+      showToast('配置已保存，服务未连通', 'warning');
+    }
+    if (tokenInput) tokenInput.value = '';
+    if (typeof TtmlSearch !== 'undefined') TtmlSearch.refresh();
+  } catch (e) {
+    status.textContent = (e.serverMessage || e.message || '保存失败');
+    status.className = 'settings-hint is-warn';
+    showToast(e.serverMessage || '保存失败', 'error');
+  }
 }

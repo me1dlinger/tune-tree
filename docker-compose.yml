@@ -17,3 +17,6 @@ services:
       - ACCESS_KEY=tunetree-2026
       # 数据库路径
       - DB_ROOT=/app/db
+      # TTML 逐字歌词服务（可选，见 README「TTML 逐字歌词服务」）
+      # - TTML_API_BASE=http://host.docker.internal:8383
+      # - TTML_API_TOKEN=

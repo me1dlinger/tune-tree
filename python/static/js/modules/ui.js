@@ -74,6 +74,9 @@ document.querySelectorAll('.modal-overlay').forEach(el => {
     }
     if (el.id === 'lyrics-editor-modal') {
       if (typeof closeLyricsEditorModal === 'function') closeLyricsEditorModal();
+    } else if (el.id === 'ttml-editor-modal') {
+      if (typeof TtmlEditor !== 'undefined') TtmlEditor.close();
+      else el.classList.remove('open');
     } else {
       el.classList.remove('open');
     }
@@ -84,11 +87,19 @@ document.querySelectorAll('.modal-overlay').forEach(el => {
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
 
-  const openModals = document.querySelectorAll('.modal-overlay.open');
+  const openModals = Array.from(document.querySelectorAll('.modal-overlay.open'));
   if (openModals.length > 0) {
-    const topModal = openModals[openModals.length - 1];
+    // 按实际层级取最上层：DOM 顺序不等于 z-index 顺序
+    let topModal = openModals[openModals.length - 1];
+    let maxZ = -1;
+    for (const m of openModals) {
+      const z = parseInt(getComputedStyle(m).zIndex || '0', 10);
+      if (z >= maxZ) { maxZ = z; topModal = m; }
+    }
     if (topModal.id === 'lyrics-editor-modal') {
       if (typeof closeLyricsEditorModal === 'function') closeLyricsEditorModal();
+    } else if (topModal.id === 'ttml-editor-modal') {
+      if (typeof TtmlEditor !== 'undefined') TtmlEditor.close();
     } else if (topModal.id === 'upload-progress-modal') {
       if (typeof hideUploadPanel === 'function') hideUploadPanel();
     } else {

@@ -317,7 +317,15 @@ function downloadCoverImage(coverUrl, filename) {
 
 function editLyrics() {
   const trackId = document.getElementById('metadata-edit-modal').dataset.trackId;
-  GET(`/tracks/${trackId}`).then(track => {
+  GET(`/tracks/${trackId}`).then(async track => {
+    // 自动识别：TTML 走独立的逐字工作台，其余仍用行时间轴编辑器
+    try {
+      const st = await GET(`/tracks/${trackId}/lyrics-state`);
+      if (st.state && st.state.format === 'ttml') {
+        openTtmlEditor(track);
+        return;
+      }
+    } catch (e) { /* 探测失败则退回原编辑器 */ }
     window.onLyricsConfirmed = (newLyrics) => {
       editState.lyrics = newLyrics;
     };

@@ -143,16 +143,27 @@ function buildDetailBody(t, lyricsPrefix = '') {
         ${esc(t.path)}
       </div>
     </div>
-    ${t.lyrics ? `
     <div class="detail-section">
-      <div class="detail-section-label">歌词</div>
-      <div class="detail-lyrics-wrap">
-        <div class="detail-lyrics" id="${lyricsId}">${esc(t.lyrics)}</div>
-        <button class="lyrics-copy-btn" onclick="copyLyricsById('${lyricsPrefix}', ${t.id})" title="复制歌词">
+      <div class="detail-section-label">歌词<span class="lyrics-fmt-chip empty" id="lyrics-fmt-${lyricsPrefix}${t.id}" data-track="${t.id}">—</span></div>
+      <div class="lyrics-action-row">
+        <button class="toolbar-btn" onclick="openLyricsUnified(window._currentTrack)" title="按当前歌词格式进入对应编辑器">
+          <i class="bi bi-pencil"></i>编辑
+        </button>
+        <button class="toolbar-btn lyrics-lrc-btn" data-track="${t.id}" onclick="openLyricsSearch(window._currentTrack)" title="搜索行级歌词（LRC）">
+          <i class="bi bi-search"></i>歌词搜索
+        </button>
+        <button class="toolbar-btn lyrics-ttml-btn" id="lyrics-ttml-${lyricsPrefix}${t.id}" data-track="${t.id}" onclick="openTtmlEditor(window._currentTrack, {tab:'search'})" title="搜索 / 编辑 TTML 逐字歌词">
+          <i class="bi bi-music-note-beamed"></i>TTML
+        </button>
+      </div>
+      <div class="detail-lyrics-wrap" data-lyrics-wrap="${t.id}">
+        <div class="detail-lyrics" id="${lyricsId}" data-track="${t.id}">${t.lyrics ? esc(t.lyrics) : ''}</div>
+        <button class="lyrics-copy-btn" data-track="${t.id}" onclick="copyLyricsById('${lyricsPrefix}', ${t.id})" title="复制歌词"${t.lyrics ? '' : ' style="display:none"'}>
           <i class="bi bi-clipboard"></i>
         </button>
       </div>
-    </div>` : ''}
+      <div class="detail-lyrics-src" id="lyrics-src-${lyricsPrefix}${t.id}" data-track="${t.id}"></div>
+    </div>
   `;
 }
 
@@ -172,6 +183,7 @@ async function showTrackDetail(id) {
     panel.classList.remove('hidden');
     renderCover(t, document.getElementById('detail-cover'));
     document.getElementById('detail-body').innerHTML = buildDetailBody(t, '');
+    if (typeof refreshLyricsEntry === 'function') refreshLyricsEntry(t.id, '');
   } catch (e) {
     showToast('加载详情失败: ' + e.message, 'error');
   }
@@ -189,6 +201,7 @@ async function showFileMeta(path) {
     panel.classList.remove('hidden');
     renderCover(t, document.getElementById('detail-cover'));
     document.getElementById('detail-body').innerHTML = buildDetailBody(t, 'files');
+    if (typeof refreshLyricsEntry === 'function') refreshLyricsEntry(t.id, 'files');
   } catch (e) {
     showToast('加载详情失败: ' + e.message, 'error');
   }
@@ -200,6 +213,73 @@ async function showFileMeta(path) {
  */
 function showDuplicateTrackDetail(trackId) {
   showTrackDetail(trackId);
+}
+
+/**
+ * 用 `/tracks/<id>/lyrics-state` 的结果刷新详情面板的歌词预览。
+ *
+ * 背景：TTML 逐字歌词保存在歌曲同目录的 `.ttml` 边车里，与音频内嵌标签**完全独立**。
+ * 旧实现只渲染 `track.lyrics`（内嵌标签），于是出现两个反直觉现象：
+ *   1. 保存 TTML 后侧栏仍是逐行 LRC（其实内嵌歌词根本没变）；
+ *   2. 内嵌歌词为空、只有 TTML 时，歌词框整个不显示。
+ * 现在统一展示"当前生效的那一份"（TTML 优先，与服务端 lyrics-state 口径一致），
+ * 并标注来源，避免用户误判。
+ *
+ * @param {number} trackId
+ * @param {object} st    lyrics-state 返回的 state
+ * @param {string} embeddedText 音频内嵌歌词
+ */
+function applyLyricsPreview(trackId, st, embeddedText) {
+  const box = document.querySelector(`.detail-lyrics[data-track="${trackId}"]`);
+  if (!box) return;
+  const srcEl = document.querySelector(`.detail-lyrics-src[data-track="${trackId}"]`);
+  const copyBtn = document.querySelector(`.lyrics-copy-btn[data-track="${trackId}"]`);
+  const state = st || {};
+  const format = state.format || 'empty';
+
+  // 1) TTML 优先：边车（同目录 .ttml）或内嵌标签里的 TTML 都按逐行渲染
+  const ttmlText = state.ttml || (format === 'ttml' ? (embeddedText || '') : '');
+  if (format === 'ttml' && ttmlText && typeof TtmlCore !== 'undefined' && TtmlCore.parse) {
+    let model = null;
+    try {
+      model = TtmlCore.parse(ttmlText);
+    } catch (e) {
+      model = null; // 解析失败时退回内嵌歌词，至少不空白
+    }
+    if (model && model.lines && model.lines.length) {
+      const main = model.lines.filter((l) => !l.bg); // 垫音行不展示，避免误读
+      box.innerHTML = main.map((l) => {
+        const orig = TtmlCore.lineText(l) || '';
+        const trans = l.translation
+          ? `<div class="dl-trans">${esc(l.translation)}</div>`
+          : '';
+        return `<div class="dl-line"><div class="dl-orig">${esc(orig)}</div>${trans}</div>`;
+      }).join('');
+      if (copyBtn) copyBtn.style.display = '';
+      if (srcEl) {
+        const where = state.ttml ? '同目录 .ttml' : '音频内嵌标签';
+        srcEl.textContent = `来源：TTML 逐字（${where}）· ${main.length} 行`;
+      }
+      return;
+    }
+  }
+
+  // 2) 退回音频内嵌歌词
+  const text = embeddedText || '';
+  if (text) {
+    box.textContent = text; // .detail-lyrics 带 white-space: pre-line
+    if (copyBtn) copyBtn.style.display = '';
+    if (srcEl) {
+      const label = { 'lrc-enhanced': '增强 LRC 逐字', lrc: 'LRC', plain: '纯文本' }[format] || '内嵌歌词';
+      srcEl.textContent = `来源：音频内嵌标签（${label}）`;
+    }
+    return;
+  }
+
+  // 3) 什么都没有
+  box.innerHTML = '<span class="detail-lyrics-empty">暂无歌词</span>';
+  if (copyBtn) copyBtn.style.display = 'none';
+  if (srcEl) srcEl.textContent = '';
 }
 
 /* ═══════════════════════════════════════════════════════════
@@ -223,7 +303,9 @@ async function copyLyricsById(prefix, trackId) {
     showToast('歌词元素未找到', 'error');
     return;
   }
-  const lyrics = el.textContent;
+  // innerText 会保留块级元素产生的换行（TTML 预览是逐行 div）；
+  // 纯文本节点场景下两者一致。
+  const lyrics = (el.innerText || el.textContent || '').trim();
   try {
     await navigator.clipboard.writeText(lyrics);
     showToast('歌词已复制到剪贴板', 'success');

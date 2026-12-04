@@ -11,6 +11,7 @@ from flask import Flask, request
 from config import SECRET_KEY
 from models.db import init_db, close_db
 from api.routes import api_bp
+from api.ttml_routes import ttml_bp
 from services.task_service import set_app, update_scheduler
 
 def make_log_filename_wrapper(when, interval):
@@ -57,6 +58,7 @@ app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024 * 1024  # 2GB
 
 # 注册蓝图
 app.register_blueprint(api_bp)
+app.register_blueprint(ttml_bp)
 
 # 在模块加载时就设置 Flask 实例，供后台线程（扫描/后台工作）获取应用上下文。
 # 这保证无论是 `python app.py` 还是 WSGI 入口（wsgi.py）都能正常使用 get_app()。

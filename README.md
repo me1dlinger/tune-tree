@@ -34,6 +34,10 @@
 - **专辑封面** -- 支持专辑封面自动提取和整理
 - **定时任务** -- 支持定时自动扫描和整理音乐库，可配置执行间隔（最小5分钟），支持手动触发
 - **歌词编辑** -- 支持在线编辑歌词，包括时间轴同步，支持网页加载音乐边听歌边快速编辑时间轴，支持快捷键和自动跳转，支持编辑进度缓存
+- **TTML 逐字歌词** -- 与行级歌词完全独立的一套：自动识别歌词格式并路由到对应编辑器（LRC → 行时间轴，TTML → 逐字工作台）；两套搜索互不影响——「歌词搜索」走原有 LRC 源，「TTML」走 [lain-ttml-api](https://github.com/me1dlinger/lain-ttml-api) 搜索 AMLL 逐字库；支持 f/g/h 打轴、整行拖动、翻译与罗马音、AMLL 式逐字预览，保存为歌曲同目录 `.ttml` 边车。
+  - 结构时间轴随主题自适应（深浅两套配色，浅色下刻度 8:1、块文字 9:1 对比度），点歌词块会**自动滚动列表**定位到对应行；
+  - 歌词预览按「当前生效的那份」渲染：有 `.ttml` 边车时显示 TTML 正文并标注来源，否则回退到音频内嵌歌词；
+  - TTML 搜索每次打开都会清空上次结果并按当前曲目自动搜索，不会残留上一次的候选。
 - **在线播放** -- 支持在浏览器中直接播放音乐，支持 Range 请求断点续传
 - **文件下载** -- 支持单曲、专辑、艺术家、批量、目录等多种下载方式（单曲直传，多曲自动打包 ZIP）
 - **文件上传** -- 支持音频文件上传，自动处理文件名冲突（跳过、替换、重命名）
@@ -64,6 +68,24 @@
 ### 搜索歌词、编辑歌词和时间轴
 
 ![搜索歌词、编辑歌词和时间轴](https://files.seeusercontent.com/2026/06/03/E4un/image13.png)
+
+### TTML 逐字歌词工作台
+
+行/字两级结构、结构时间轴（点块定位到行）、AMLL 式逐字预览、f/g/h 打轴与整行拖动。
+
+![TTML 逐字歌词工作台](screenshots/ttml-editor.png)
+
+### TTML 歌词搜索
+
+按当前曲目自动搜索 AMLL 逐字库，多个音源可选、右侧可直接预览再应用。
+
+![TTML 歌词搜索](screenshots/ttml-search.png)
+
+### 歌词预览：TTML 优先
+
+详情面板的歌词框会标注来源：有 `.ttml` 边车时展示 TTML 正文（逐行 + 译文），否则回退到音频内嵌歌词。
+
+![歌词预览：TTML 优先](screenshots/ttml-detail-lyrics.png)
 
 ### 单艺术家格式化预览
 
@@ -201,6 +223,34 @@ docker build -t meidlinger1024/tune-tree:latest .
 
 访问 <http://localhost:15000>
 
+### TTML 逐字歌词服务（可选）
+
+逐字歌词的**搜索与取词**由一个独立服务负责：[lain-ttml-api](https://github.com/me1dlinger/lain-ttml-api)。
+它把 AMLL TTML DB 整理成轻量索引（约 0.7 MB gzip），并提供搜索 / 按音源 ID 取词 / 按需缓存。
+
+```bash
+docker run -d --name lain-ttml-api \
+  -p 8383:8383 \
+  -v "$PWD/lain-ttml-cache:/app/cache" \
+  --restart unless-stopped \
+  ghcr.io/meidlinger/lain-ttml-api:latest
+```
+
+在「设置 → TTML 歌词服务」里填写**服务地址**（如 `http://192.168.1.10:8383`）即可，保存时会自动检测连通性与索引规模；未配置时打开 TTML 搜索也会直接给出配置入口。
+
+也可以用环境变量提供默认值（数据库里的设置优先）：
+
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `TTML_API_BASE` | 空（未配置） | lain-ttml-api 地址；容器部署时填宿主 IP 或服务名 |
+| `TTML_API_TOKEN` | 空 | 直接指定 token（服务端开启鉴权时使用） |
+| `TTML_API_USERNAME` / `TTML_API_PASSWORD` | 空 | 不直接给 token 时，按 `sha256(user+pass+base_url)` 现场计算 |
+| `TTML_API_TIMEOUT` | `8` | 单次请求超时（秒） |
+| `TTML_FILE_TTL` | `2592000` | 本地缓存 TTML 的有效期（秒，默认 30 天） |
+
+未配置该服务时，逐字工作台仍可导入 / 编辑 / 导出本地 TTML，只是在线搜索不可用。
+若服务运行在容器里，请确保它能访问 GitHub raw（可给 lain-ttml-api 设置 `HTTPS_PROXY` 或 `AMLL_MIRROR_PREFIX`）。
+
 ## 配置
 
 在 `python/config.py` 中修改，或通过环境变量覆盖：
@@ -258,6 +308,10 @@ tune-tree/
 │   │       ├── image-viewer.js   # 图片查看器
 │   │       ├── logs.js           # 操作日志
 │   │       ├── lrc-parser.js     # LRC 歌词解析
+│   │       ├── ttml-core.js      # TTML 解析 / 序列化 / 格式识别
+│   │       ├── ttml-timeline.js  # 逐字歌词结构时间轴（canvas）
+│   │       ├── ttml-search.js    # lain-ttml-api 搜索面板
+│   │       ├── ttml-editor.js    # TTML 逐字歌词工作台
 │   │       ├── lyrics-editor.js  # 歌词编辑器（含打轴）
 │   │       ├── metadata-edit.js  # 元数据编辑
 │   │       ├── pending.js        # 待定文件
@@ -277,7 +331,7 @@ tune-tree/
 │   └── wsgi.py                # Gunicorn / Waitress 入口
 ├── conf/                      # 配置文件
 │   └── supervisord.conf       # Supervisor 进程管理配置
-├── screenshots/               # 平台预览截图
+├── screenshots/               # 平台预览截图（含 TTML 工作台/搜索/歌词预览）
 ├── Dockerfile                 # Docker 构建文件
 ├── docker-compose.yml         # Docker Compose 配置
 └── LICENSE                    # GPLv3
@@ -345,6 +399,19 @@ tune-tree/
 | POST   | `/api/tracks/batch-delete`              | 批量删除曲目（`{ track_ids: [] }`）                                                 |
 | POST   | `/api/tracks/download-batch`            | 批量下载曲目（`{ track_ids: [] }`）                                                 |
 | POST   | `/api/tracks/batch-scrape`              | 批量刮削元数据（`{ track_ids: [], user_inputs: { id: { title, artist, album } } }`） |
+
+### TTML 逐字歌词
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/ttml/status` | lain-ttml-api 健康状态与索引规模 |
+| GET | `/api/ttml/search?track_id=` | 按曲目（或 `title`/`artist`/`album`/`q`）搜索 TTML，返回合并后的多音源候选 |
+| GET | `/api/ttml/fetch?source=&id=` | 取一份 TTML（服务端代理 + 本地缓存） |
+| GET | `/api/tracks/<int:track_id>/lyrics-state` | 歌词形态探测：`ttml` / `lrc-enhanced` / `lrc` / `plain` / `empty` |
+| GET | `/api/tracks/<int:track_id>/ttml` | 读取歌曲同目录 `.ttml` 边车 |
+| PUT | `/api/tracks/<int:track_id>/ttml` | 保存 `.ttml` 边车（`{ ttml: "<tt ...>" }`） |
+| DELETE | `/api/tracks/<int:track_id>/ttml` | 删除 `.ttml` 边车 |
+| POST | `/api/ttml/detect` | 识别一段歌词文本的格式 |
 
 ### 元数据刮削
 
