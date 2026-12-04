@@ -38,6 +38,8 @@ const TtmlEditor = (function () {
     raf: 0,
     _lastActiveLine: null,
     _lastActiveSyl: null,
+    // 用户手动定位/滚动后，在这之前暂停"播放跟随滚动"，避免两种滚动互相打架
+    _followPauseUntil: 0,
     _displayLineId: null,
     _dragSyl: null,
     _dragHistory: false,
@@ -238,6 +240,13 @@ const TtmlEditor = (function () {
     $('ttml-import-tab-file').addEventListener('click', () => switchImportTab('file'));
 
     document.addEventListener('keydown', onKeyDown, true);
+
+    // 用户自己滚动列表时同样暂停跟随（只监听用户手势，避免被程序化滚动误触发）
+    if (els.list) {
+      const onUserScroll = () => pauseFollow(2500);
+      els.list.addEventListener('wheel', onUserScroll, { passive: true });
+      els.list.addEventListener('touchstart', onUserScroll, { passive: true });
+    }
   }
 
   function setMode(mode) {
@@ -496,6 +505,25 @@ const TtmlEditor = (function () {
     });
   }
 
+  /**
+   * 暂停"播放跟随滚动"一小段时间。
+   * 播放时列表由播放进度驱动；用户点歌词块/滚轮看别处时，若立刻被拉回去就会
+   * "看不到自己点的那句、也不知道播到哪"。这里给一个短窗口，让手动定位生效。
+   */
+  function pauseFollow(ms) {
+    state._followPauseUntil = Date.now() + (ms || 2500);
+  }
+
+  /** 把"正在播放"的行同步到列表高亮（此前只有预览区高亮，列表里看不出播到哪句） */
+  function markPlayingLine(activeId) {
+    if (!els.list) return;
+    const prev = els.list.querySelector('.ttml-line.playing');
+    if (prev && prev.dataset.lid !== activeId) prev.classList.remove('playing');
+    if (!activeId) return;
+    const row = els.list.querySelector(`.ttml-line[data-lid="${activeId}"]`);
+    if (row) row.classList.add('playing');
+  }
+
   function scrollSelectionIntoView() {
     if (!state.selectedLineId) return;
     const row = els.list.querySelector(`.ttml-line[data-lid="${state.selectedLineId}"]`);
@@ -537,8 +565,12 @@ const TtmlEditor = (function () {
     updateSelection();
     // 点击时间轴上的歌词块、用快捷键切换、或从搜索/预览跳转时，把下面列表里对应的行
     // 滚进可视区域——否则选中了却看不见，用户只能自己去找。
+    // 播放中还要先暂停"跟随播放滚动"，不然刚滚过去就被播放位置拉回来。
     // opts.noScroll 留给"不希望在滚动过程中触发滚动"的场景（如拖拽中的批量重排）。
-    if (!opts || !opts.noScroll) scrollSelectionIntoView();
+    if (!opts || !opts.noScroll) {
+      pauseFollow(2500);
+      scrollSelectionIntoView();
+    }
   }
 
   function selectSyllable(lid, sid) {
@@ -968,7 +1000,9 @@ const TtmlEditor = (function () {
         el.classList.toggle('far', activeIdx >= 0 && Math.abs(i - activeIdx) > 1);
       });
       updatePreviewTransform();
-      if (state.autoScroll && state.mode === 'edit' && activeLine) {
+      markPlayingLine(activeId);
+      if (state.autoScroll && state.mode === 'edit' && activeLine
+          && Date.now() >= (state._followPauseUntil || 0)) {
         const row = els.list.querySelector(`.ttml-line[data-lid="${activeLine.id}"]`);
         if (row) row.scrollIntoView({ block: 'center', behavior: 'smooth' });
       }
@@ -1011,8 +1045,16 @@ const TtmlEditor = (function () {
         if (state.timeline) state.timeline.render();
       });
       audio.addEventListener('play', () => { state.playing = true; updatePlayButton(); });
-      audio.addEventListener('pause', () => { state.playing = false; updatePlayButton(); });
-      audio.addEventListener('ended', () => { state.playing = false; updatePlayButton(); });
+      audio.addEventListener('pause', () => {
+        state.playing = false;
+        state._followPauseUntil = 0; // 暂停后不再需要抑制跟随，下次播放立即跟上
+        updatePlayButton();
+      });
+      audio.addEventListener('ended', () => {
+        state.playing = false;
+        state._followPauseUntil = 0;
+        updatePlayButton();
+      });
       state.audio = audio;
     }
     const src = `/api/tracks/${state.track.id}/audio?token=${encodeURIComponent(TOKEN)}`;
