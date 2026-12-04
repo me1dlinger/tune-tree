@@ -27,6 +27,7 @@ from flask import (
     Blueprint,
     Response,
     abort,
+    current_app,
     jsonify,
     request,
     send_file,
@@ -571,9 +572,42 @@ def _zip_response(entries, zipname: str):
     )
 
 
+# 首页静态资源版本号自动跟随文件 mtime。
+# 背景：/static/* 走 immutable 长缓存，靠 index.html 里的 ?v= 更新；只要"改了 JS/CSS
+# 却忘了 bump 版本号"，老用户就会一直跑旧代码（典型症状：onclick 报
+# `xxx is not defined`，因为 HTML 是新的、模块还是旧的）。这里在返回首页时把每个
+# `static/.../a.js?v=N` 重写成该文件的 mtime，从根上消除这类问题（手写的 ?v= 仍然保留，
+# 只是不再依赖它）。
+_ASSET_VERSION_RE = re.compile(
+    r"(static/(?:js/[A-Za-z0-9._/-]+\.js|css/[A-Za-z0-9._-]+\.css))\?v=[0-9A-Za-z._-]+"
+)
+
+
+def _index_with_fresh_asset_versions():
+    root = current_app.root_path
+    try:
+        with open(os.path.join(root, "static", "index.html"), "r", encoding="utf-8") as f:
+            text = f.read()
+    except OSError:
+        return None
+
+    def _rewrite(m):
+        rel = m.group(1)
+        try:
+            stamp = int(os.path.getmtime(os.path.join(root, rel)))
+        except OSError:
+            return m.group(0)
+        return f"{rel}?v={stamp}"
+
+    return _ASSET_VERSION_RE.sub(_rewrite, text)
+
+
 @api_bp.route("/")
 def index():
-    return send_from_directory("static", "index.html")
+    html = _index_with_fresh_asset_versions()
+    if html is None:
+        return send_from_directory("static", "index.html")
+    return Response(html, mimetype="text/html")
 
 
 # Auth
