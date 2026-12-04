@@ -77,6 +77,60 @@ function fmtSize(bytes) {
 }
 
 /**
+ * 复制文本到剪贴板（带非安全上下文兜底）。
+ *
+ * navigator.clipboard 只在安全上下文（https 或 localhost）可用；
+ * 通过 `http://192.168.x.x:端口` 访问时它是 undefined，直接调用会抛错，
+ * 界面上就表现为"复制失败"。这里保留 textarea + execCommand 的兜底路径。
+ *
+ * @param {string} text
+ * @returns {Promise<boolean>}
+ */
+async function copyText(text) {
+    const value = String(text == null ? '' : text);
+    if (!value) throw new Error('复制内容为空');
+
+    // 1) 首选：安全上下文下的异步剪贴板 API
+    if (window.isSecureContext !== false && navigator.clipboard && navigator.clipboard.writeText) {
+        try {
+            await navigator.clipboard.writeText(value);
+            return true;
+        } catch (e) {
+            // 权限被拒或浏览器限制 → 走兜底
+        }
+    }
+
+    // 2) 兜底：隐藏 textarea + execCommand('copy')（http 局域网访问也能用）
+    const ta = document.createElement('textarea');
+    ta.value = value;
+    ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0;';
+    document.body.appendChild(ta);
+
+    const selection = document.getSelection ? document.getSelection() : null;
+    const previous = selection && selection.rangeCount ? selection.getRangeAt(0) : null;
+
+    let ok = false;
+    try {
+        ta.select();
+        ta.setSelectionRange(0, value.length);
+        ok = document.execCommand('copy');
+    } catch (e) {
+        ok = false;
+    } finally {
+        document.body.removeChild(ta);
+        if (previous && selection) {
+            try {
+                selection.removeAllRanges();
+                selection.addRange(previous);
+            } catch (e) { /* 选区已失效，忽略 */ }
+        }
+    }
+    if (!ok) throw new Error('浏览器不允许访问剪贴板');
+    return true;
+}
+
+/**
  * 格式化时间戳为 YYYY-MM-DD HH:mm:ss
  * @param {number} timestamp - Unix 时间戳（秒）
  * @returns {string}

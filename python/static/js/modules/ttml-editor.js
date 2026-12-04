@@ -1365,10 +1365,10 @@ const TtmlEditor = (function () {
     if (!state.model) return;
     const xml = TtmlCore.serialize(state.model);
     try {
-      await navigator.clipboard.writeText(xml);
+      await copyText(xml);
       showToast('已复制 TTML', 'success');
     } catch (e) {
-      showToast('复制失败', 'error');
+      showToast('复制失败：' + (e.message || '浏览器不允许访问剪贴板'), 'error');
     }
   }
 

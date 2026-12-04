@@ -514,24 +514,18 @@ function _getCurrentLyricsText() {
     return text;
 }
 
-function copyLyricsToClipboard() {
+async function copyLyricsToClipboard() {
     const text = _getCurrentLyricsText();
     if (!text) {
         showToast('歌词内容为空', 'warn');
         return;
     }
-    navigator.clipboard.writeText(text).then(() => {
+    try {
+        await copyText(text);
         showToast('歌词已复制到剪贴板', 'success');
-    }).catch(() => {
-        const ta = document.createElement('textarea');
-        ta.value = text;
-        ta.style.cssText = 'position:fixed;left:-9999px';
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand('copy');
-        document.body.removeChild(ta);
-        showToast('歌词已复制到剪贴板', 'success');
-    });
+    } catch (e) {
+        showToast('复制失败：' + (e.message || '浏览器不允许访问剪贴板'), 'error');
+    }
 }
 
 function exportLrcFile() {

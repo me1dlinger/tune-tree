@@ -306,17 +306,14 @@ async function copyLyricsById(prefix, trackId) {
   // innerText 会保留块级元素产生的换行（TTML 预览是逐行 div）；
   // 纯文本节点场景下两者一致。
   const lyrics = (el.innerText || el.textContent || '').trim();
+  if (!lyrics) {
+    showToast('歌词内容为空', 'warn');
+    return;
+  }
   try {
-    await navigator.clipboard.writeText(lyrics);
+    await copyText(lyrics);
     showToast('歌词已复制到剪贴板', 'success');
-  } catch {
-    // 降级方案
-    const textarea = document.createElement('textarea');
-    textarea.value = lyrics;
-    document.body.appendChild(textarea);
-    textarea.select();
-    document.execCommand('copy');
-    document.body.removeChild(textarea);
-    showToast('歌词已复制到剪贴板', 'success');
+  } catch (e) {
+    showToast('复制失败：' + (e.message || '浏览器不允许访问剪贴板'), 'error');
   }
 }
