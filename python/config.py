@@ -77,3 +77,6 @@ TTML_API_TOKEN = os.environ.get("TTML_API_TOKEN", "")
 TTML_API_USERNAME = os.environ.get("TTML_API_USERNAME", "")
 TTML_API_PASSWORD = os.environ.get("TTML_API_PASSWORD", "")
 TTML_API_TIMEOUT = float(os.environ.get("TTML_API_TIMEOUT", "8"))
+# 取词（/api/lyric/...）单独的超时：上游首次拉取要访问 GitHub raw / 镜像，
+# 边境网络下经常 10s+，用 8s 会直接 502。搜索仍是 8s，不受影响。
+TTML_FETCH_TIMEOUT = float(os.environ.get("TTML_FETCH_TIMEOUT", "30"))

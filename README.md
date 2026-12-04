@@ -246,7 +246,8 @@ docker run -d --name lain-ttml-api \
 | `TTML_API_BASE` | 空（未配置） | lain-ttml-api 地址；容器部署时填宿主 IP 或服务名 |
 | `TTML_API_TOKEN` | 空 | 直接指定 token（服务端开启鉴权时使用） |
 | `TTML_API_USERNAME` / `TTML_API_PASSWORD` | 空 | 不直接给 token 时，按 `sha256(user+pass+base_url)` 现场计算 |
-| `TTML_API_TIMEOUT` | `8` | 单次请求超时（秒） |
+| `TTML_API_TIMEOUT` | `8` | 搜索 / 健康检查的请求超时（秒） |
+| `TTML_FETCH_TIMEOUT` | `30` | 取词（`/api/lyric/…`）超时（秒）；上游首次下载常需十几秒，太小会 502 |
 | `TTML_FILE_TTL` | `2592000` | 本地缓存 TTML 的有效期（秒，默认 30 天） |
 
 未配置该服务时，逐字工作台仍可导入 / 编辑 / 导出本地 TTML，只是在线搜索不可用。

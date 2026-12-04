@@ -16,6 +16,7 @@ import hashlib
 import json
 import os
 import re
+import socket
 import time
 import unicodedata
 import urllib.error
@@ -30,6 +31,7 @@ from config import (
     TTML_API_BASE,
     TTML_API_PASSWORD,
     TTML_API_TIMEOUT,
+    TTML_FETCH_TIMEOUT,
     TTML_API_TOKEN,
     TTML_API_USERNAME,
 )
@@ -49,10 +51,11 @@ SOURCE_LABELS = {
 class TtmlApiError(Exception):
     """lain-ttml-api 返回的非 200 业务码。"""
 
-    def __init__(self, code: int, msg: str):
+    def __init__(self, code: int, msg: str, kind: str | None = None):
         super().__init__(msg or f"http {code}")
         self.code = code
         self.msg = msg or f"http {code}"
+        self.kind = kind
 
 
 # ═══════════════════════════════════════════════════════════
@@ -129,9 +132,12 @@ def _api_get(
         except (ValueError, TypeError):
             raise TtmlApiError(exc.code, body[:200] or exc.reason) from exc
     except urllib.error.URLError as exc:
-        raise TtmlApiError(0, "无法连接 TTML 服务，请检查地址与端口") from exc
-    except TimeoutError as exc:
-        raise TtmlApiError(0, "连接 TTML 服务超时，请检查网络") from exc
+        reason = getattr(exc, "reason", None)
+        if isinstance(reason, (TimeoutError, socket.timeout)):
+            raise TtmlApiError(0, "连接 TTML 服务超时，请检查网络", kind="timeout") from exc
+        raise TtmlApiError(0, "无法连接 TTML 服务，请检查地址与端口", kind="unreachable") from exc
+    except (TimeoutError, socket.timeout) as exc:
+        raise TtmlApiError(0, "连接 TTML 服务超时，请检查网络", kind="timeout") from exc
 
     code = int(payload.get("code", 200))
     if code != 200:
@@ -294,8 +300,30 @@ def fetch_ttml(source: str, ident: str, max_age: int = FILE_TTL) -> dict[str, An
         }
 
     try:
-        body = _api_get(f"/api/lyric/{urllib.parse.quote(source)}/{urllib.parse.quote(ident)}")
+        body = _api_get(
+            f"/api/lyric/{urllib.parse.quote(source)}/{urllib.parse.quote(ident)}",
+            timeout=TTML_FETCH_TIMEOUT,
+        )
     except TtmlApiError as exc:
+        if exc.kind == "timeout":
+            return {
+                "ok": False,
+                "error": "upstream_timeout",
+                "code": 504,
+                "message": f"拉取 TTML 超时（服务端 {TTML_FETCH_TIMEOUT:g}s 未返回）。"
+                           "首次下载通常较慢，请稍后重试，或换一个音源。",
+                "source": source,
+                "id": ident,
+            }
+        if exc.kind == "unreachable":
+            return {
+                "ok": False,
+                "error": "upstream_unreachable",
+                "code": 502,
+                "message": "无法连接 TTML 服务，请检查服务地址与端口。",
+                "source": source,
+                "id": ident,
+            }
         return {"ok": False, "error": exc.msg, "code": exc.code, "source": source, "id": ident}
     text = (body or {}).get("ttml") or ""
     if not text.strip():

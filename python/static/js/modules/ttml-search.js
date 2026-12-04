@@ -19,6 +19,8 @@ const TtmlSearch = (function () {
     results: [],
     activeKey: null,
     preview: null,
+    previewError: '',
+    lastPick: null,
     error: '',
     total: 0,
     config: { configured: false, base: '', source: 'none', service: null }
@@ -75,6 +77,8 @@ const TtmlSearch = (function () {
     state.results = [];
     state.total = 0;
     state.preview = null;
+    state.previewError = '';
+    state.lastPick = null;
     state.error = '';
     state.activeKey = null;
     state.searching = false;
@@ -101,6 +105,8 @@ const TtmlSearch = (function () {
     state.results = [];
     state.total = 0;
     state.preview = null;
+    state.previewError = '';
+    state.lastPick = null;
     state.error = '';
     state.activeKey = null;
     state.searching = false;
@@ -123,6 +129,8 @@ const TtmlSearch = (function () {
     state.searching = true;
     state.error = '';
     state.preview = null;
+    state.previewError = '';
+    state.lastPick = null;
     state.results = [];
     render();
 
@@ -184,6 +192,8 @@ const TtmlSearch = (function () {
   async function pickSource(result, source) {
     if (state.loading) return;
     state.loading = true;
+    state.previewError = '';
+    state.lastPick = { result: result, source: source };
     state.activeKey = keyOf(result);
     render();
     try {
@@ -201,7 +211,8 @@ const TtmlSearch = (function () {
         await loadConfig();
         state.error = '未配置 TTML 歌词服务';
       } else {
-        state.error = '拉取失败：' + (e.serverMessage || e.message || '该源可能已失效');
+        // 取词失败只影响右侧预览，不要把搜索状态栏打成"服务不可用"
+        state.previewError = e.serverMessage || e.message || '拉取失败，该音源可能已失效';
       }
       state.preview = null;
     } finally {
@@ -306,7 +317,30 @@ const TtmlSearch = (function () {
     if (els.preview) {
       const p = state.preview;
       if (state.loading) {
-        els.preview.innerHTML = '<div class="ttml-search-empty"><div class="ttml-spinner"></div></div>';
+        els.preview.innerHTML =
+          '<div class="ttml-search-empty">' +
+          '<div class="ttml-spinner"></div>' +
+          '<div class="ttml-search-hint">正在拉取逐字歌词…首次下载可能需要十几秒</div>' +
+          '</div>';
+      } else if (state.previewError) {
+        els.preview.innerHTML =
+          '<div class="ttml-search-error">' +
+          '<div class="ttml-search-error-text">' + esc(state.previewError) + '</div>' +
+          '<div class="ttml-search-error-actions">' +
+          '<button class="toolbar-btn primary" id="ttml-search-pick-retry">重试</button>' +
+          '<button class="toolbar-btn" id="ttml-search-pick-other">换音源</button>' +
+          '</div></div>';
+        const retryBtn = document.getElementById('ttml-search-pick-retry');
+        if (retryBtn) retryBtn.addEventListener('click', function () {
+          if (state.lastPick) pickSource(state.lastPick.result, state.lastPick.source);
+        });
+        const otherBtn = document.getElementById('ttml-search-pick-other');
+        if (otherBtn) otherBtn.addEventListener('click', function () {
+          state.previewError = '';
+          state.preview = null;
+          state.activeKey = null;
+          render();
+        });
       } else if (!p) {
         els.preview.innerHTML = '';
       } else {

@@ -319,3 +319,75 @@ def test_api_search_upstream_down(client, monkeypatch):
     r = client.get("/api/ttml/search?title=x")
     assert r.status_code == 503
     assert r.get_json()["error"] == "ttml_api_error"
+
+
+# ═══════════════════════════════════════════════════════════
+# 取词超时（用户反馈：能搜到结果，点进去 502 "连接 TTML 服务超时"）
+# ═══════════════════════════════════════════════════════════
+
+
+def test_fetch_timeout_uses_longer_timeout(monkeypatch, tmp_path):
+    """取词必须用独立的长超时（上游首次下载常 10s+），不能沿用搜索的 8s。"""
+    seen = {}
+
+    def fake(path, params=None, timeout=None):
+        seen["timeout"] = timeout
+        raise ttml_service.TtmlApiError(0, "连接 TTML 服务超时", kind="timeout")
+
+    monkeypatch.setattr(ttml_service, "_api_get", fake)
+    monkeypatch.setattr(ttml_service, "FILE_DIR", tmp_path / "files")
+    (tmp_path / "files").mkdir()
+
+    ttml_service.fetch_ttml("am", "1545098596")
+    assert seen["timeout"] == ttml_service.TTML_FETCH_TIMEOUT
+    assert ttml_service.TTML_FETCH_TIMEOUT > ttml_service.TTML_API_TIMEOUT
+
+
+def test_fetch_timeout_maps_to_504(monkeypatch, tmp_path):
+    def boom(*a, **k):
+        raise ttml_service.TtmlApiError(0, "连接 TTML 服务超时", kind="timeout")
+
+    monkeypatch.setattr(ttml_service, "_api_get", boom)
+    monkeypatch.setattr(ttml_service, "FILE_DIR", tmp_path / "files")
+    (tmp_path / "files").mkdir()
+
+    got = ttml_service.fetch_ttml("am", "1545098596")
+    assert got["ok"] is False
+    assert got["code"] == 504 and got["error"] == "upstream_timeout"
+    assert "重试" in got["message"]
+
+
+def test_fetch_unreachable_maps_to_502(monkeypatch, tmp_path):
+    def boom(*a, **k):
+        raise ttml_service.TtmlApiError(0, "无法连接", kind="unreachable")
+
+    monkeypatch.setattr(ttml_service, "_api_get", boom)
+    monkeypatch.setattr(ttml_service, "FILE_DIR", tmp_path / "files")
+    (tmp_path / "files").mkdir()
+
+    got = ttml_service.fetch_ttml("am", "1")
+    assert got["ok"] is False
+    assert got["code"] == 502 and got["error"] == "upstream_unreachable"
+
+
+def test_api_fetch_timeout_returns_504(client, monkeypatch):
+    monkeypatch.setattr(ttml_service, "fetch_ttml", lambda *a, **k: {
+        "ok": False, "error": "upstream_timeout", "code": 504,
+        "message": "拉取 TTML 超时（服务端 30s 未返回）。首次下载通常较慢，请稍后重试，或换一个音源。",
+        "source": "am", "id": "1545098596",
+    })
+    r = client.get("/api/ttml/fetch?source=am&id=1545098596")
+    assert r.status_code == 504
+    body = r.get_json()
+    assert body["ok"] is False and body["error"] == "upstream_timeout"
+    assert "重试" in body["message"]
+
+
+def test_api_fetch_unreachable_returns_502(client, monkeypatch):
+    monkeypatch.setattr(ttml_service, "fetch_ttml", lambda *a, **k: {
+        "ok": False, "error": "upstream_unreachable", "code": 502,
+        "message": "无法连接 TTML 服务，请检查服务地址与端口。", "source": "am", "id": "1",
+    })
+    r = client.get("/api/ttml/fetch?source=am&id=1")
+    assert r.status_code == 502
+    assert r.get_json()["error"] == "upstream_unreachable"

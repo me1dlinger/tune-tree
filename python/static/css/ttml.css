@@ -1290,6 +1290,33 @@
   border-top: 1px solid var(--border);
 }
 
+/* 取词（fetch）阶段：加载提示 + 失败重试，避免"点了没反应"的错觉 */
+.ttml-search-hint {
+  margin-top: 10px;
+  font-size: 11px;
+  color: var(--text3);
+}
+
+.ttml-search-error {
+  display: grid;
+  gap: 10px;
+  justify-items: center;
+  padding: 22px 16px;
+  text-align: center;
+}
+
+.ttml-search-error-text {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text2);
+  word-break: break-word;
+}
+
+.ttml-search-error-actions {
+  display: flex;
+  gap: 8px;
+}
+
 .ttml-search-preview-head {
   display: flex;
   align-items: center;

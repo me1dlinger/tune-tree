@@ -198,8 +198,17 @@ def api_ttml_fetch():
         if res.get("error") == "not_configured":
             return jsonify({"ok": False, "error": "ttml_not_configured",
                             "message": "尚未配置 TTML 歌词服务"}), 400
+        if res.get("code") == 504:
+            return jsonify({"ok": False, "error": "upstream_timeout",
+                            "message": res.get("message", "拉取 TTML 超时，请稍后重试"),
+                            "source": source, "id": ident}), 504
+        if res.get("code") == 502:
+            return jsonify({"ok": False, "error": "upstream_unreachable",
+                            "message": res.get("message", "无法连接 TTML 服务"),
+                            "source": source, "id": ident}), 502
         code = 404 if res.get("code") == 404 else 502
         return jsonify({"ok": False, "error": res.get("error", "fetch_failed"),
+                        "message": res.get("message", ""),
                         "source": source, "id": ident}), code
 
     return jsonify({
