@@ -2140,6 +2140,112 @@ body {
     background: var(--accent);
 }
 
+/* ── 音乐库路径行 + 服务端目录选择器 ───────────────────── */
+
+.library-path-row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+
+.library-path-row .settings-input {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.library-path-row .toolbar-btn {
+    flex: 0 0 auto;
+}
+
+.fs-picker-modal {
+    width: min(720px, 94vw);
+}
+
+.fs-picker-bar {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+
+.fs-picker-bar .fs-picker-path {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-family: var(--font-mono);
+    font-size: 12px;
+}
+
+.fs-picker-roots {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 12px 0 10px;
+}
+
+.fs-picker-chip {
+    padding: 4px 10px;
+    border: 1px solid var(--border2);
+    border-radius: 999px;
+    background: var(--bg3);
+    color: var(--text2);
+    font-size: 11px;
+    font-family: var(--font-mono);
+    cursor: pointer;
+    max-width: 220px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.fs-picker-chip:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+.fs-picker-list {
+    height: min(46vh, 380px);
+    overflow-y: auto;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg);
+    padding: 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.fs-picker-dir {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 8px 10px;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--text2);
+    text-align: left;
+    cursor: pointer;
+    font-size: 12px;
+    font-family: var(--font-mono);
+}
+
+.fs-picker-dir:hover {
+    background: var(--bg3);
+    color: var(--text);
+}
+
+.fs-picker-dir i {
+    color: var(--accent);
+    font-size: 13px;
+}
+
+.fs-picker-empty {
+    padding: 26px 10px;
+    text-align: center;
+    color: var(--text3);
+    font-size: 12px;
+}
+
 .modal-header {
     padding: 20px 24px 16px;
     border-bottom: 1px solid var(--border);

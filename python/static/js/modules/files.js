@@ -12,6 +12,7 @@ function normalizePath(path) {
 let currentOffset = 0;
 let totalItems = 0;
 let currentSearch = '';
+let searchTruncated = false;
 
 let fileSelectMode = false;
 let fileSelectedPaths = new Set();
@@ -36,19 +37,23 @@ async function fetchFiles() {
 
   try {
     const params = new URLSearchParams({
-      path: filePath,
       limit: PAGE_SIZE,
       offset: currentOffset,
       sort: fileSort || 'name',
       folders_first: foldersFirst ? 'true' : 'false'
     });
     if (currentSearch) {
+      // 搜索整库（递归）：此前只过滤当前目录，嵌套的文件永远搜不到。
       params.set('search', currentSearch);
+      params.set('deep', 'true');
+    } else {
+      params.set('path', filePath);
     }
 
     const data = await GET(`/files?${params.toString()}`);
     currentFiles = data.items || [];
     totalItems = data.total || 0;
+    searchTruncated = !!data.truncated;
 
     renderFiles(currentFiles);
     updatePagination();
@@ -60,7 +65,10 @@ async function fetchFiles() {
 
 function renderFiles(items) {
   if (items.length === 0) {
-    document.getElementById('file-list').innerHTML = '<div class="loading-row">此目录为空</div>';
+    const msg = currentSearch
+      ? `没有匹配「${esc(currentSearch)}」的文件或目录`
+      : '此目录为空';
+    document.getElementById('file-list').innerHTML = `<div class="loading-row">${msg}</div>`;
     return;
   }
   const html = items.map(f => {
@@ -276,8 +284,15 @@ async function startBatchScrape() {
 function updatePagination() {
   const start = totalItems === 0 ? 0 : currentOffset + 1;
   const end = Math.min(currentOffset + PAGE_SIZE, totalItems);
-  document.getElementById('pagination-info').textContent =
-    totalItems === 0 ? '无文件' : `${start}-${end} / ${totalItems}`;
+  if (currentSearch) {
+    document.getElementById('pagination-info').textContent =
+      totalItems === 0
+        ? `搜索「${currentSearch}」：无匹配`
+        : `搜索「${currentSearch}」：${start}-${end} / ${totalItems}${searchTruncated ? '（结果过多已截断，请细化关键词）' : ''}`;
+  } else {
+    document.getElementById('pagination-info').textContent =
+      totalItems === 0 ? '无文件' : `${start}-${end} / ${totalItems}`;
+  }
 
   document.getElementById('btn-prev').disabled = currentOffset <= 0;
   document.getElementById('btn-next').disabled = currentOffset + PAGE_SIZE >= totalItems;

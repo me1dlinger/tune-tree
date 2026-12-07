@@ -2213,6 +2213,133 @@ def api_track_by_path():
 
 
 # Files browser
+# ═══════════════════════════════════════════════════════════
+# 服务端目录浏览（添加/编辑音乐库时选路径，避免手输）
+# ═══════════════════════════════════════════════════════════
+
+def _browse_root() -> Path | None:
+    """可选的浏览边界：设置 MUSIC_BROWSE_ROOT 后不允许跳出该目录。"""
+    raw = (os.environ.get("MUSIC_BROWSE_ROOT") or "").strip()
+    if not raw:
+        return None
+    try:
+        return Path(raw).expanduser().resolve()
+    except OSError:
+        return None
+
+
+def _default_browse_start() -> Path:
+    for cand in ((os.environ.get("MUSIC_ROOT") or "").strip(), str(Path.home())):
+        if cand:
+            path = Path(cand).expanduser()
+            try:
+                if path.is_dir():
+                    return path.resolve()
+            except OSError:
+                continue
+    anchor = Path.home().anchor or os.sep
+    return Path(anchor).resolve()
+
+
+def _browse_roots(limit: int = 8) -> list[dict]:
+    """快捷入口：浏览边界 / 文件系统根 / MUSIC_ROOT / 已登记的音乐库。"""
+    candidates: list[Path] = []
+    browse = _browse_root()
+    if browse:
+        candidates.append(browse)
+    if os.name == "nt":
+        anchor = Path.home().anchor
+        if anchor:
+            candidates.append(Path(anchor))
+    else:
+        candidates.append(Path("/"))
+    music = (os.environ.get("MUSIC_ROOT") or "").strip()
+    if music:
+        candidates.append(Path(music).expanduser())
+    try:
+        for lib in get_all_libraries():
+            raw = (lib.get("path") or "").strip()
+            if raw:
+                candidates.append(Path(raw).expanduser())
+    except Exception:  # 库表不可用时不影响浏览
+        pass
+
+    seen: set[str] = set()
+    out: list[dict] = []
+    for path in candidates:
+        try:
+            resolved = path.resolve()
+        except OSError:
+            continue
+        key = str(resolved)
+        if key in seen or not resolved.is_dir():
+            continue
+        seen.add(key)
+        out.append({"name": resolved.name or key, "path": key})
+    return out[:limit]
+
+
+@api_bp.route("/api/fs/list", methods=["GET"])
+@require_auth
+def api_fs_list():
+    """列出服务端目录（只返回子目录），供音乐库路径选择器使用。"""
+    raw = (request.args.get("path") or "").strip()
+    browse = _browse_root()
+    if raw:
+        try:
+            target = Path(raw).expanduser().resolve()
+        except OSError:
+            return jsonify({"ok": False, "error": "invalid_path",
+                            "message": "路径无效"}), 400
+    else:
+        target = _default_browse_start()
+
+    try:
+        exists = target.exists()
+        is_dir = target.is_dir() if exists else False
+    except OSError:
+        exists, is_dir = False, False
+    if not exists:
+        return jsonify({"ok": False, "error": "not_found",
+                        "message": f"目录不存在：{target}"}), 404
+    if not is_dir:
+        return jsonify({"ok": False, "error": "not_a_dir",
+                        "message": f"不是目录：{target}"}), 400
+    if browse is not None and not _is_within(browse, target):
+        return jsonify({"ok": False, "error": "out_of_root",
+                        "message": f"超出可浏览范围：{browse}"}), 403
+
+    dirs: list[dict] = []
+    try:
+        with os.scandir(target) as it:
+            for entry in it:
+                try:
+                    if not entry.is_dir(follow_symlinks=True):
+                        continue
+                except OSError:
+                    continue
+                dirs.append({"name": entry.name, "path": str(Path(entry.path))})
+    except PermissionError:
+        return jsonify({"ok": False, "error": "permission_denied",
+                        "message": f"没有权限读取：{target}"}), 403
+    except OSError as exc:
+        return jsonify({"ok": False, "error": "read_failed",
+                        "message": f"读取失败：{exc}"}), 500
+
+    dirs.sort(key=lambda d: d["name"].lower())
+    parent = None
+    if target.parent != target and (browse is None or _is_within(browse, target.parent)):
+        parent = str(target.parent)
+    return jsonify({
+        "ok": True,
+        "path": str(target),
+        "parent": parent,
+        "sep": os.sep,
+        "roots": _browse_roots(),
+        "dirs": dirs,
+    })
+
+
 @api_bp.route("/api/files")
 @require_auth
 def api_files():
@@ -2230,6 +2357,80 @@ def api_files():
     folders_first = request.args.get("folders_first", default="true").lower() == "true"
     search = request.args.get("search", default="").strip().lower()
     recursive = request.args.get("recursive", default="false").lower() == "true"
+    deep = request.args.get("deep", default="false").lower() == "true"
+
+    # 深搜模式：按名称子串在整个子树里找「目录 + 文件（含非音频）」，
+    # 供文件页搜索框使用（此前搜索只在当前目录里过滤，嵌套文件永远搜不到）。
+    if deep and search:
+        if not cur.is_dir():
+            abort(404)
+        entries_data = []
+        scanned = 0
+        deadline = time.time() + 1.2  # 搜索要快，超时/超量就截断并提示
+        truncated = False
+        try:
+            for root_dir, dirnames, filenames in os.walk(cur):
+                dirnames[:] = [d for d in dirnames if d != ".upload_temp"]
+                root_path = Path(root_dir)
+                for name in dirnames:
+                    if search not in name.lower():
+                        continue
+                    try:
+                        st = (root_path / name).stat()
+                    except OSError:
+                        continue
+                    entries_data.append({
+                        "name": name,
+                        "path": str((root_path / name).relative_to(base)),
+                        "is_dir": True,
+                        "ext": "dir",
+                        "is_audio": False,
+                        "size": 0,
+                        "mtime": st.st_mtime,
+                    })
+                for name in filenames:
+                    scanned += 1
+                    if search not in name.lower():
+                        continue
+                    file_path = root_path / name
+                    try:
+                        st = file_path.stat()
+                    except OSError:
+                        continue
+                    ext = file_path.suffix.lower().lstrip(".")
+                    entries_data.append({
+                        "name": name,
+                        "path": str(file_path.relative_to(base)),
+                        "is_dir": False,
+                        "ext": ext,
+                        "is_audio": ext in ("mp3", "flac", "m4a"),
+                        "size": st.st_size,
+                        "mtime": st.st_mtime,
+                    })
+                if len(entries_data) > 4000 or scanned > 60000 or time.time() > deadline:
+                    truncated = True
+                    break
+        except OSError as e:
+            logger.warning(f"Failed to search directory {cur}: {e}")
+
+        entries_data.sort(key=lambda e: (not e["is_dir"], e["name"].lower()))
+        total = len(entries_data)
+        page_items = entries_data[offset : offset + limit]
+        for item in page_items:
+            item["mtime"] = datetime.fromtimestamp(item["mtime"]).strftime(
+                "%Y-%m-%d %H:%M:%S"
+            )
+        return jsonify(
+            {
+                "path": rel,
+                "items": page_items,
+                "total": total,
+                "limit": limit,
+                "offset": offset,
+                "deep": True,
+                "truncated": truncated,
+            }
+        )
 
     # 递归模式：只返回音频文件，不返回目录
     if recursive:

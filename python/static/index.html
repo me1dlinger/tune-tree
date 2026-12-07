@@ -309,6 +309,32 @@
     </div>
   </div>
 
+  <!-- FS PICKER MODAL（服务端目录选择器） -->
+  <div class="modal-overlay" id="fs-picker-modal">
+    <div class="modal fs-picker-modal">
+      <div class="modal-header">
+        <div class="modal-title">选择目录</div>
+        <button class="modal-close" id="fs-picker-close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="fs-picker-bar">
+          <button class="toolbar-btn icon-only" id="fs-picker-up" title="上一级"><i class="bi bi-arrow-up"></i></button>
+          <input type="text" class="settings-input fs-picker-path" id="fs-picker-path" spellcheck="false"
+            placeholder="输入服务端绝对路径后回车">
+          <button class="toolbar-btn" id="fs-picker-go">前往</button>
+          <button class="toolbar-btn icon-only" id="fs-picker-refresh" title="刷新"><i class="bi bi-arrow-clockwise"></i></button>
+        </div>
+        <div class="fs-picker-roots" id="fs-picker-roots"></div>
+        <div class="fs-picker-list" id="fs-picker-list"></div>
+      </div>
+      <div class="modal-footer">
+        <div class="modal-info" id="fs-picker-info">选择音乐所在目录（只列出子目录）</div>
+        <button class="toolbar-btn" id="fs-picker-cancel">取消</button>
+        <button class="toolbar-btn primary" id="fs-picker-choose">选择此目录</button>
+      </div>
+    </div>
+  </div>
+
   <!-- DUPLICATE DETAILS MODAL -->
   <div class="modal-overlay" id="duplicate-modal">
     <div class="modal">
@@ -668,7 +694,12 @@
           <div id="library-add-form"
             style="display:none; flex-direction:column; gap:8px; padding:8px 12px; border:1px solid var(--border); border-radius:var(--radius);">
             <input type="text" id="library-add-name" placeholder="音乐库名称" class="settings-input">
-            <input type="text" id="library-add-path" placeholder="音乐库路径（如 /music 或 D:\\Music）" class="settings-input">
+            <div class="library-path-row">
+              <input type="text" id="library-add-path" placeholder="音乐库路径（如 /music）" class="settings-input">
+              <button class="toolbar-btn" onclick="pickLibraryPath('library-add-path', 'library-add-name')" title="浏览服务端目录">
+                <i class="bi bi-folder2-open"></i>浏览
+              </button>
+            </div>
             <div style="display:flex; gap:8px;">
               <button class="toolbar-btn" onclick="saveAddLibrary()">保存</button>
               <button class="toolbar-btn" onclick="cancelAddLibrary()">取消</button>
@@ -678,7 +709,12 @@
             style="display:none; flex-direction:column; gap:8px; padding:8px 12px; border:1px solid var(--border); border-radius:var(--radius);">
             <input type="hidden" id="library-edit-id">
             <input type="text" id="library-edit-name" placeholder="音乐库名称" class="settings-input">
-            <input type="text" id="library-edit-path" placeholder="音乐库路径" class="settings-input">
+            <div class="library-path-row">
+              <input type="text" id="library-edit-path" placeholder="音乐库路径" class="settings-input">
+              <button class="toolbar-btn" onclick="pickLibraryPath('library-edit-path', 'library-edit-name')" title="浏览服务端目录">
+                <i class="bi bi-folder2-open"></i>浏览
+              </button>
+            </div>
             <div style="display:flex; gap:8px;">
               <button class="toolbar-btn" onclick="saveEditLibrary()">保存</button>
               <button class="toolbar-btn" onclick="cancelEditLibrary()">取消</button>
@@ -890,6 +926,7 @@
   <script defer src="static/js/modules/lyrics-editor.js?v=3"></script>
   <script defer src="static/js/modules/metadata-edit.js?v=5"></script>
   <script defer src="static/js/modules/batch-scrape.js?v=4"></script>
+  <script defer src="static/js/modules/fs-picker.js?v=1"></script>
   <script defer src="static/js/modules/settings.js?v=3"></script>
   <script defer src="static/js/app.js?v=6"></script>
 </body>
