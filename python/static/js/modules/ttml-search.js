@@ -351,11 +351,41 @@ const TtmlSearch = (function () {
           (s.chars || 0) + ' 字',
           s.translations ? s.translations + ' 行翻译' : ''
         ].filter(Boolean).join(' · ');
+        // 预览正文：把拉取到的 TTML 解析出来按行展示（原文 + 罗马音 + 译文），
+        // 之前这里只渲染了标题条，选完音源下面一大片空白，必须"应用"进编辑器才能看到内容。
+        let bodyHtml = '';
+        try {
+          const model = (typeof TtmlCore !== 'undefined' && TtmlCore.parse)
+            ? TtmlCore.parse(p.ttml || '')
+            : null;
+          const lines = ((model && model.lines) || []).filter(
+            (l) => !l.bg && (TtmlCore.lineText(l) || l.translation)
+          );
+          const LIMIT = 400;
+          bodyHtml = lines.slice(0, LIMIT).map((l) => {
+            const orig = TtmlCore.lineText(l) || '';
+            const roman = l.romanization ? '<div class="ttml-sp-roman">' + esc(l.romanization) + '</div>' : '';
+            const trans = l.translation ? '<div class="ttml-sp-trans">' + esc(l.translation) + '</div>' : '';
+            return '<div class="ttml-sp-line">' +
+              '<div class="ttml-sp-orig">' + esc(orig) + '</div>' + roman + trans +
+              '</div>';
+          }).join('');
+          if (lines.length > LIMIT) {
+            bodyHtml += '<div class="ttml-sp-more">仅预览前 ' + LIMIT + ' 行（共 ' +
+              lines.length + ' 行），应用后可在编辑器里查看全部</div>';
+          }
+          if (!bodyHtml) bodyHtml = '<div class="ttml-search-empty">该 TTML 没有可预览的行</div>';
+        } catch (e) {
+          bodyHtml = '<div class="ttml-search-empty">预览解析失败：' +
+            esc(e.message || '格式异常') + '</div>';
+        }
+
         els.preview.innerHTML =
           '<div class="ttml-search-preview-head">' +
           '<div><div class="ttml-search-preview-title">' + esc(p.result.title || '') + '</div>' +
           '<div class="ttml-search-preview-meta">' + metaBits + '</div></div>' +
-          '<button class="toolbar-btn primary" id="ttml-search-apply">应用</button></div>';
+          '<button class="toolbar-btn primary" id="ttml-search-apply">应用</button></div>' +
+          '<div class="ttml-search-preview-body" id="ttml-search-preview-body">' + bodyHtml + '</div>';
         document.getElementById('ttml-search-apply').addEventListener('click', apply);
       }
     }

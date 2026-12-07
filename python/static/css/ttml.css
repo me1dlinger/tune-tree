@@ -1286,8 +1286,62 @@
 }
 
 .ttml-search-preview {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  max-height: 58%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
   border-top: 1px solid var(--border);
+  background: var(--bg2);
+}
+
+/* 取词结果的正文预览（原文 / 罗马音 / 译文） */
+.ttml-search-preview-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 2px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ttml-sp-line {
+  padding-bottom: 6px;
+  border-bottom: 1px dashed var(--border);
+}
+
+.ttml-sp-line:last-child {
+  border-bottom: 0;
+}
+
+.ttml-sp-orig {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text);
+  word-break: break-word;
+}
+
+.ttml-sp-roman {
+  margin-top: 1px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text2);
+  word-break: break-word;
+}
+
+.ttml-sp-trans {
+  margin-top: 1px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text3);
+  word-break: break-word;
+}
+
+.ttml-sp-more {
+  padding-top: 4px;
+  font-size: 10px;
+  color: var(--text3);
 }
 
 /* 取词（fetch）阶段：加载提示 + 失败重试，避免"点了没反应"的错觉 */
