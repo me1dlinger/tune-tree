@@ -115,6 +115,53 @@ def _parse_track_num(val) -> int | None:
     return int(m.group(1)) if m else None
 
 
+# ── Ogg 家族（OggVorbis / OggOpus / OggFLAC）──────────────────────────
+# 封面与歌词都放在 Vorbis Comment 里：封面是 METADATA_BLOCK_PICTURE
+# （base64 的 FLAC Picture 块），旧工具也可能用 COVERART + COVERARTMIME。
+# 注意 .ogg / .oga 只是容器名，里面可能是 Vorbis、Opus 甚至 OggFLAC，
+# 所以这里按 mutagen 解析出来的类型判断，不能按扩展名。
+OGG_KINDS = ("OggVorbis", "OggOpus", "OggFLAC")
+
+
+def _ogg_kind(raw) -> str | None:
+    name = type(raw).__name__
+    return name if name in OGG_KINDS else None
+
+
+def _vorbis_value(raw, keys):
+    tags = getattr(raw, "tags", None) or {}
+    for key in keys:
+        value = tags.get(key)
+        if value:
+            return str(value[0]) if isinstance(value, list) else str(value)
+    return None
+
+
+def _vorbis_cover(raw):
+    """返回 (mime, bytes) 或 None；兼容 METADATA_BLOCK_PICTURE 与旧的 COVERART。"""
+    tags = getattr(raw, "tags", None) or {}
+    from mutagen.flac import Picture
+
+    for value in tags.get("metadata_block_picture") or []:
+        try:
+            pic = Picture(base64.b64decode(value))
+        except Exception:
+            continue
+        if pic.data:
+            return (pic.mime or "image/jpeg"), bytes(pic.data)
+
+    legacy = _vorbis_value(raw, ("coverart",))
+    if legacy:
+        try:
+            data = base64.b64decode(legacy)
+        except Exception:
+            data = None
+        if data:
+            mime = _vorbis_value(raw, ("coverartmime",)) or "image/jpeg"
+            return mime, data
+    return None
+
+
 def read_metadata(path: str) -> dict:
     """Read tags from mp3/flac. Returns a dict of metadata."""
     meta: dict = {
@@ -150,10 +197,13 @@ def read_metadata(path: str) -> dict:
             meta["duration"] = getattr(info, "length", None)
             meta["sample_rate"] = getattr(info, "sample_rate", None)
             meta["bitrate"] = getattr(info, "bitrate", None)
+            # OggOpus 没有 sample_rate 字段，Opus 解码后恒为 48kHz
+            if meta["sample_rate"] is None and _ogg_kind(audio) == "OggOpus":
+                meta["sample_rate"] = 48000
 
         # check cover / lyrics via non-easy tags
         raw = MutagenFile(actual_path)
-        if raw:
+        if raw is not None:
             ext = Path(actual_path).suffix.lower()
             if ext == ".flac":
                 meta["has_cover"] = 1 if raw.pictures else 0
@@ -168,6 +218,11 @@ def read_metadata(path: str) -> dict:
                 tags = raw.tags or {}
                 meta["has_cover"] = 1 if tags.get("covr") else 0
                 meta["has_lyrics"] = 1 if tags.get("\xa9lyr") else 0
+            elif _ogg_kind(raw):
+                meta["has_cover"] = 1 if _vorbis_cover(raw) else 0
+                meta["has_lyrics"] = 1 if _vorbis_value(
+                    raw, ("lyrics", "unsyncedlyrics")
+                ) else 0
 
     except Exception as exc:
         logger.warning("metadata read error %s: %s", path, exc)
@@ -207,6 +262,11 @@ def get_cover_b64(path: str) -> str | None:
                     else "image/jpeg"
                 )
                 return f"data:{mime};base64," + base64.b64encode(bytes(cover)).decode()
+        elif _ogg_kind(raw):
+            got = _vorbis_cover(raw)
+            if got:
+                mime, data = got
+                return f"data:{mime};base64," + base64.b64encode(data).decode()
     except Exception as exc:
         logger.warning("cover extract error %s: %s", path, exc)
     return None
@@ -237,6 +297,10 @@ def extract_cover_to_file(track_path: str, output_path: str) -> bool:
             covr = tags.get("covr")
             if covr:
                 cover_data = bytes(covr[0])
+        elif _ogg_kind(raw):
+            got = _vorbis_cover(raw)
+            if got:
+                cover_data = got[1]
         if not cover_data:
             return False
         from PIL import Image
@@ -332,6 +396,23 @@ def write_cover(path: str, image_data: bytes, mime_type: str) -> None:
         )
         raw["covr"] = [MP4Cover(image_data, imageformat=fmt)]
         raw.save()
+    elif _ogg_kind(raw):
+        from mutagen.flac import Picture
+
+        pic = Picture()
+        pic.data = image_data
+        pic.mime = mime_type or "image/jpeg"
+        pic.type = 3
+        if raw.tags is None:
+            raw.add_tags()
+        # 统一写标准键；旧式 COVERART/COVERARTMIME 只读兼容，不再写
+        for legacy_key in ("coverart", "coverartmime"):
+            if legacy_key in raw.tags:
+                del raw.tags[legacy_key]
+        raw.tags["metadata_block_picture"] = [
+            base64.b64encode(pic.write()).decode()
+        ]
+        raw.save()
     else:
         raise ValueError(f"Unsupported format for cover write: {ext}")
 
@@ -366,6 +447,13 @@ def write_lyrics(path: str, lyrics_text: str) -> None:
         else:
             raw.pop("\xa9lyr", None)
         raw.save()
+    elif _ogg_kind(raw):
+        if lyrics_text:
+            raw["lyrics"] = [lyrics_text]
+        else:
+            raw.pop("lyrics", None)
+            raw.pop("unsyncedlyrics", None)
+        raw.save()
     else:
         raise ValueError(f"Unsupported format for lyrics write: {ext}")
 
@@ -392,6 +480,8 @@ def get_lyrics(path: str) -> str | None:
             val = tags.get("\xa9lyr")
             if val:
                 return str(val[0]) if isinstance(val, list) else str(val)
+        elif _ogg_kind(raw):
+            return _vorbis_value(raw, ("lyrics", "unsyncedlyrics"))
     except Exception:
         pass
     return None

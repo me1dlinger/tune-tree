@@ -1453,6 +1453,10 @@ body {
     color: #a78bfa;
 }
 
+.fmt-ogg {
+    color: #34d399;
+}
+
 .tc-quality {
     font-family: var(--font-mono);
     font-size: 10px;

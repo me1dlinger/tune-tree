@@ -1832,11 +1832,17 @@ AUDIO_MIME = {
     ".flac": "audio/flac",
     ".wav": "audio/wav",
     ".ogg": "audio/ogg",
+    ".oga": "audio/ogg",
     ".m4a": "audio/mp4",
     ".aac": "audio/aac",
     ".wma": "audio/x-ms-wma",
-    ".opus": "audio/opus",
+    # Ogg 容器里的 Opus 也按 audio/ogg 返回（浏览器 <audio> 对这个 MIME 兼容性更好）
+    ".opus": "audio/ogg",
 }
+
+# 音频扩展名白名单：带点（路径判断）与不带点（DB/前端 ext 字段）两种形态
+AUDIO_EXTS_DOTTED = {".mp3", ".flac", ".m4a", ".ogg", ".oga", ".opus"}
+AUDIO_EXTS_BARE = {"mp3", "flac", "m4a", "ogg", "oga", "opus"}
 
 
 @api_bp.route("/api/tracks/<int:track_id>/audio")
@@ -2140,7 +2146,7 @@ def api_track_by_path():
             if Path(full_path).exists()
             else (full_path_normalized if Path(full_path_normalized).exists() else None)
         )
-        if candidate and Path(candidate).suffix.lower() in (".mp3", ".flac", ".m4a"):
+        if candidate and Path(candidate).suffix.lower() in AUDIO_EXTS_DOTTED:
             try:
                 meta = read_metadata(candidate)
                 stat = Path(candidate).stat()
@@ -2403,7 +2409,7 @@ def api_files():
                         "path": str(file_path.relative_to(base)),
                         "is_dir": False,
                         "ext": ext,
-                        "is_audio": ext in ("mp3", "flac", "m4a"),
+                        "is_audio": ext in AUDIO_EXTS_BARE,
                         "size": st.st_size,
                         "mtime": st.st_mtime,
                     })
@@ -2445,7 +2451,7 @@ def api_files():
                     if ".upload_temp" in entry.relative_to(base).parts:
                         continue
                     ext = entry.suffix.lower().lstrip(".")
-                    if ext not in ("mp3", "flac", "m4a"):
+                    if ext not in AUDIO_EXTS_BARE:
                         continue
                     stat = entry.stat()
                     entries_data.append(
@@ -2506,7 +2512,7 @@ def api_files():
             stat = entry.stat()
             is_dir = entry.is_dir()
             ext = entry.suffix.lower().lstrip(".") if not is_dir else "dir"
-            is_audio = ext in ("mp3", "flac", "m4a") if not is_dir else False
+            is_audio = ext in AUDIO_EXTS_BARE if not is_dir else False
             entries_data.append(
                 {
                     "name": entry.name,
@@ -3239,7 +3245,7 @@ def api_scrape_source(track_id: int):
         return jsonify({"ok": False, "error": str(e)}), 500
 
 
-ALLOWED_UPLOAD_EXTS = {"flac", "mp3", "m4a"}
+ALLOWED_UPLOAD_EXTS = {"flac", "mp3", "m4a", "ogg", "oga", "opus"}
 MAX_UPLOAD_FILE_SIZE = 500 * 1024 * 1024  # 单个上传文件上限 500MB
 
 
@@ -3344,7 +3350,7 @@ def api_files_upload_check():
         ext = Path(filename).suffix.lower().lstrip(".")
         if ext not in ALLOWED_UPLOAD_EXTS:
             errors.append(
-                {"name": filename, "error": f"不支持的格式 .{ext}，仅支持 FLAC/MP3/M4A"}
+                {"name": filename, "error": f"不支持的格式 .{ext}，仅支持 FLAC/MP3/M4A/OGG/OPUS"}
             )
             continue
 
@@ -3690,7 +3696,7 @@ def api_files_audio_count():
             audio_files = [
                 f
                 for f in files
-                if f.is_file() and f.suffix.lower().lstrip(".") in ("mp3", "flac", "m4a")
+                if f.is_file() and f.suffix.lower().lstrip(".") in AUDIO_EXTS_BARE
             ]
             return rel, len(audio_files)
         except OSError:

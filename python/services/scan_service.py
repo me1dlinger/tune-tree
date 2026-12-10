@@ -39,7 +39,7 @@ from repository.album_repository import (
     delete_album,
 )
 
-AUDIO_EXTS = {".mp3", ".flac", ".m4a"}
+AUDIO_EXTS = {".mp3", ".flac", ".m4a", ".ogg", ".oga", ".opus"}
 
 
 def _format_duration(seconds: float) -> str:

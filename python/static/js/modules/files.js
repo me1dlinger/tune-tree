@@ -99,7 +99,7 @@ function renderFiles(items) {
       </div>
       <div class="fr fr-name">${esc(f.name)}</div>
       <div class="fr fr-dir">${esc('/' + normalizePath(f.path))}</div>
-      <div class="fr fr-type ${f.ext === 'flac' ? 'fmt-flac' : f.ext === 'mp3' ? 'fmt-mp3' : f.ext === 'm4a' ? 'fmt-m4a' : ''}">
+      <div class="fr fr-type ${f.ext === 'flac' ? 'fmt-flac' : f.ext === 'mp3' ? 'fmt-mp3' : f.ext === 'm4a' ? 'fmt-m4a' : ['ogg', 'oga', 'opus'].includes(f.ext) ? 'fmt-ogg' : ''}">
         ${f.is_dir ? 'DIR' : f.ext.toUpperCase()}
       </div>
       <div class="fr fr-size">${f.is_dir ? '—' : fmtSize(f.size)}</div>
@@ -409,17 +409,12 @@ async function handleFileUpload(fileList) {
   if (!fileList || fileList.length === 0) return;
 
   const files = Array.from(fileList);
-  const valid = files.filter(f => {
-    const ext = f.name.split('.').pop().toLowerCase();
-    return ext === 'flac' || ext === 'mp3' || ext === 'm4a';
-  });
-  const invalid = files.filter(f => {
-    const ext = f.name.split('.').pop().toLowerCase();
-    return ext !== 'flac' && ext !== 'mp3' && ext !== 'm4a';
-  });
+  const allowed = ['flac', 'mp3', 'm4a', 'ogg', 'oga', 'opus'];
+  const valid = files.filter(f => allowed.includes(f.name.split('.').pop().toLowerCase()));
+  const invalid = files.filter(f => !allowed.includes(f.name.split('.').pop().toLowerCase()));
 
   if (invalid.length > 0) {
-    showToast(`${invalid.length} 个文件格式不支持，已过滤（仅支持 FLAC/MP3/M4A）`, 'warn');
+    showToast(`${invalid.length} 个文件格式不支持，已过滤（仅支持 FLAC/MP3/M4A/OGG/OPUS）`, 'warn');
   }
   if (valid.length === 0) {
     showToast('没有可上传的文件', 'warn');
