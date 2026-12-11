@@ -495,7 +495,8 @@ def track_lyrics_state(track_path: str, embedded: str | None) -> dict[str, Any]:
     return {
         "source": "tag" if embedded else "none",
         "path": "",
-        "ttml": None,
+        # 内嵌歌词本身是 TTML 时要把文本带给前端，否则编辑器只能打开空模型
+        "ttml": embedded if detected["format"] == "ttml" else None,
         "format": detected["format"],
         "label": detected["label"],
     }

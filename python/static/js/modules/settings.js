@@ -358,10 +358,12 @@ async function loadTtmlConfig(recheck) {
   const input = document.getElementById('settings-ttml-base');
   const tokenInput = document.getElementById('settings-ttml-token');
   const status = document.getElementById('settings-ttml-status');
+  const modeSelect = document.getElementById('settings-ttml-save-mode');
   if (!input || !status) return;
   try {
     const data = await GET('/ttml/config' + (recheck ? '?recheck=1' : ''));
     if (document.activeElement !== input) input.value = data.base || '';
+    if (modeSelect && data.save_mode) modeSelect.value = data.save_mode;
     if (tokenInput && document.activeElement !== tokenInput) tokenInput.value = '';
     if (!data.configured) {
       status.textContent = '未配置：逐字歌词搜索不可用';
@@ -384,11 +386,13 @@ async function saveTtmlConfig() {
   const input = document.getElementById('settings-ttml-base');
   const tokenInput = document.getElementById('settings-ttml-token');
   const status = document.getElementById('settings-ttml-status');
+  const modeSelect = document.getElementById('settings-ttml-save-mode');
   if (!input) return;
   const base = (input.value || '').trim();
   try {
     const payload = { base: base };
     if (tokenInput && tokenInput.value) payload.token = tokenInput.value;
+    if (modeSelect) payload.save_mode = modeSelect.value;
     const data = await PUT('/ttml/config', payload);
     if (data.configured && data.service && data.service.ok) {
       status.textContent = `已连接 · ${(data.service.entries || 0).toLocaleString()} 条索引`;

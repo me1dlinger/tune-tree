@@ -734,6 +734,14 @@
             <input type="password" id="settings-ttml-token" class="settings-input"
               placeholder="可选，服务未开鉴权时留空" style="flex:1;max-width:340px;">
           </div>
+          <div class="settings-row">
+            <label class="settings-label" style="min-width:96px;">保存方式</label>
+            <select id="settings-ttml-save-mode" class="settings-input" style="flex:1;max-width:340px;">
+              <option value="sidecar">写入 .ttml 文件</option>
+              <option value="embed">写入内嵌歌词</option>
+              <option value="both">同时写入</option>
+            </select>
+          </div>
           <div class="settings-hint" id="settings-ttml-status">用于搜索 / 下载 AMLL TTML 逐字歌词（lain-ttml-api）。</div>
           <div style="display:flex;gap:8px;">
             <button class="toolbar-btn primary" onclick="saveTtmlConfig()">保存并测试</button>
