@@ -676,6 +676,8 @@ async function applyBatchCard(cardIndex) {
     }
 
     await POST(`/tracks/${card.trackId}/apply-scrape`, applyData);
+    // 刮削可能刚写入内嵌封面：清掉封面存在性缓存，回到艺术家视图才能看到新封面
+    if (typeof clearCoverCache === 'function') clearCoverCache();
     card.applied = true;
     showToast(`已应用: ${card.trackTitle || card.filename}`, 'success');
 

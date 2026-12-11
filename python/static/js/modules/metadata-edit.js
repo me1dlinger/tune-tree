@@ -632,6 +632,7 @@ async function saveMetadataEdit() {
       }
 
       await POST(`/tracks/${trackId}/apply-scrape`, applyData);
+      if (typeof clearCoverCache === 'function') clearCoverCache();
     } else {
       const metaChanges = {};
       const metaFields = ['title', 'artist', 'album', 'album_artist', 'track_num', 'year'];

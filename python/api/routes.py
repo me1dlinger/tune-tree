@@ -1282,21 +1282,7 @@ def api_album_cover_get(album_id: int):
 @api_bp.route("/api/albums/<int:album_id>/cover/exists", methods=["GET"])
 @require_auth
 def api_album_cover_exists(album_id: int):
-    album = get_album_by_id(album_id)
-    if not album:
-        return jsonify({"exists": False})
-
-    artist_row = get_artist_by_id(album["artist_id"]) if album["artist_id"] else None
-    if not artist_row:
-        return jsonify({"exists": False})
-
-    cover_path = (
-        require_library_root()
-        / artist_row["dir_name"]
-        / album["dir_name"]
-        / ALBUM_COVER_FILENAME
-    )
-    return jsonify({"exists": cover_path.exists()})
+    return jsonify({"exists": _album_cover_exists(album_id)})
 
 
 def _artist_cover_exists(artist_id: int) -> bool:
@@ -1310,8 +1296,25 @@ def _artist_cover_exists(artist_id: int) -> bool:
     return (Path(artist_dir) / ARTIST_COVER_FILENAME).exists()
 
 
+def _album_has_embedded_cover(album_id: int) -> bool:
+    """专辑下是否有曲目带内嵌封面（GET /cover 会用第一首的封面落盘兜底）。"""
+    row = (
+        get_db()
+        .execute(
+            "SELECT 1 FROM tracks WHERE album_id=? AND has_cover=1 LIMIT 1",
+            (album_id,),
+        )
+        .fetchone()
+    )
+    return bool(row)
+
+
 def _album_cover_exists(album_id: int) -> bool:
-    """判断专辑封面文件是否存在（与单条 cover/exists 逻辑一致）"""
+    """专辑是否有可展示的封面。
+
+    与 GET /api/albums/<id>/cover 的口径保持一致：已有封面文件，或者任意曲目
+    带内嵌封面（GET 会按需提取落盘）。
+    """
     album = get_album_by_id(album_id)
     if not album:
         return False
@@ -1324,7 +1327,9 @@ def _album_cover_exists(album_id: int) -> bool:
         / album["dir_name"]
         / ALBUM_COVER_FILENAME
     )
-    return cover_path.exists()
+    if cover_path.exists():
+        return True
+    return _album_has_embedded_cover(album_id)
 
 
 @api_bp.route("/api/covers/batch", methods=["POST"])

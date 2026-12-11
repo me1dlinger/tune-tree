@@ -797,6 +797,9 @@ let viewRenderToken = 0;
 /** 清除封面存在性缓存（扫描/格式化后目录可能变化时调用） */
 function clearCoverCache() {
   coverExistsCache = { artist: {}, album: {} };
+  // 同时清掉 URL 版本标记：否则下次仍复用旧 URL，浏览器会拿到缓存里的 404/旧图
+  albumCoverCache = {};
+  artistCoverCache = {};
 }
 
 /**
