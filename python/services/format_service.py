@@ -209,6 +209,25 @@ def preview_format(
     }
 
 
+def move_sidecar(src: Path, dst: Path) -> None:
+    """把同名 .ttml 边车跟着音频文件一起搬走。
+
+    不搬会在旧目录留下一个只有歌词、没有歌曲的文件夹。
+    """
+    sidecar = src.with_suffix(".ttml")
+    try:
+        if not sidecar.is_file():
+            return
+    except OSError:
+        return
+    target = dst.with_suffix(".ttml")
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(sidecar), str(target))
+    except Exception as exc:
+        logger.warning("TTML 边车迁移失败 %s -> %s: %s", sidecar, target, exc)
+
+
 def delete_empty_dirs(path: Path) -> None:
     """递归删除空目录（从子目录到父目录）"""
     if not path.exists():
@@ -285,6 +304,7 @@ def execute_format(
         try:
             update_track_path_and_name(item["track_id"], str(dst), dst.name)
             moved += 1
+            move_sidecar(src, dst)
         except Exception as exc:
             # db 侧不需要补偿：update_track_path_and_name 内部是单条 UPDATE + commit，
             # commit 失败时 SQLite 会回滚该事务，DB 保持旧值（旧路径）；

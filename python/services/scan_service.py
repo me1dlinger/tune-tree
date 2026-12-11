@@ -21,6 +21,7 @@ def _normalize_path(path: str) -> str:
 from utils.metadata import read_metadata, normalize_str, extract_cover_to_file
 from utils.formatting import safe_dirname
 from models.db import get_db
+from services import cover_store
 from repository.track_repository import (
     get_all_track_paths,
     delete_track_by_path,
@@ -527,6 +528,7 @@ def scan_library(
     if traversal_ok:
         # 遍历不完整时连带跳过孤立艺术家/专辑清理，避免误删关联记录
         _cleanup_orphaned_artists_albums(library_id)
+        _cleanup_orphan_cover_dirs(root)
 
     scan_duration = time.time() - scan_start_time
     duration_str = _format_duration(scan_duration)
@@ -626,11 +628,11 @@ def _ensure_covers(music_root: str, library_id: int | None = None):
     artist_cover_updated = 0
     artist_skip_cleared = 0
     for artist in artists:
-        artist_dir = os.path.join(music_root, artist["dir_name"])
-        cover_path = os.path.join(artist_dir, ARTIST_COVER_FILENAME)
-        if not os.path.exists(cover_path):
+        existing = cover_store.artist_cover_existing(artist["id"])
+        if existing is None:
             continue
-        if not artist["cover_path"]:
+        cover_path = str(existing)
+        if artist["cover_path"] != cover_path:
             db.execute(
                 "UPDATE artists SET cover_path=? WHERE id=?", (cover_path, artist["id"])
             )
@@ -668,24 +670,14 @@ def _ensure_covers(music_root: str, library_id: int | None = None):
 
     for album in albums:
         album_id = album["id"]
-        artist_id = album["artist_id"]
-        album_dir_name = album["dir_name"]
 
-        if artist_id not in artist_cache:
-            row = db.execute(
-                "SELECT dir_name FROM artists WHERE id=?", (artist_id,)
-            ).fetchone()
-            artist_cache[artist_id] = row["dir_name"] if row else None
-        artist_dir_name = artist_cache[artist_id]
-        if not artist_dir_name:
-            continue
-
-        album_dir = os.path.join(music_root, artist_dir_name, album_dir_name)
-        cover_path = os.path.join(album_dir, ALBUM_COVER_FILENAME)
-
-        if os.path.exists(cover_path):
-            if not album["cover_path"]:
-                db.execute("UPDATE albums SET cover_path=? WHERE id=?", (cover_path, album_id))
+        existing = cover_store.album_cover_existing(album_id)
+        if existing is not None:
+            if album["cover_path"] != str(existing):
+                db.execute(
+                    "UPDATE albums SET cover_path=? WHERE id=?",
+                    (str(existing), album_id),
+                )
             continue
 
         first_track = db.execute(
@@ -695,12 +687,96 @@ def _ensure_covers(music_root: str, library_id: int | None = None):
         if not first_track:
             continue
 
-        if extract_cover_to_file(first_track["path"], cover_path):
-            db.execute("UPDATE albums SET cover_path=? WHERE id=?", (cover_path, album_id))
+        target = cover_store.ensure_parent(cover_store.album_cover_write_path(album_id))
+        if extract_cover_to_file(first_track["path"], str(target)):
+            db.execute("UPDATE albums SET cover_path=? WHERE id=?", (str(target), album_id))
             extracted += 1
 
     if extracted > 0:
         logger.info(f"专辑封面提取完成：{extracted} 个专辑")
+
+
+SYSTEM_FILE_NAMES = {"cover.jpg", ".ds_store", "thumbs.db", "desktop.ini"}
+SYSTEM_FILE_SUFFIXES = {".ttml", ".lrc"}
+
+
+def _is_system_file(path: Path) -> bool:
+    """封面/歌词这类由程序产生的文件（清理时只允许删这些）。"""
+    if path.name.lower() in SYSTEM_FILE_NAMES:
+        return True
+    return path.suffix.lower() in SYSTEM_FILE_SUFFIXES
+
+
+def _cleanup_orphan_cover_dirs(music_root: str, max_depth: int = 2) -> int:
+    """删除「没有任何音频、只剩封面/歌词」的浅层目录。
+
+    只处理音乐库根下 1~2 层的目录（对应 艺术家/ 与 艺术家/专辑/），且目录里
+    **一个音频都没有**、所有文件都是程序产物时才删除。任何用户文件（.txt、图片、
+    视频等）都会让该目录被保留。可通过设置 `cleanup_orphan_dirs=0` 关闭。
+    """
+    try:
+        from repository.settings_repository import get_setting
+
+        if (get_setting("cleanup_orphan_dirs", "1") or "1") == "0":
+            return 0
+    except Exception:
+        pass
+
+    base = Path(music_root)
+    if not base.is_dir():
+        return 0
+
+    candidates: list[tuple[Path, int]] = []
+
+    def _collect(directory: Path, depth: int) -> None:
+        try:
+            entries = list(directory.iterdir())
+        except OSError:
+            return
+        for entry in entries:
+            try:
+                if not entry.is_dir() or entry.is_symlink() or entry.name.startswith("."):
+                    continue
+            except OSError:
+                continue
+            candidates.append((entry, depth))
+            if depth < max_depth:
+                _collect(entry, depth + 1)
+
+    _collect(base, 1)
+
+    removed = 0
+    for directory, _depth in sorted(candidates, key=lambda item: -item[1]):
+        try:
+            if not cover_store._safe_is_dir(directory):
+                continue
+            files = [p for p in directory.rglob("*") if p.is_file()]
+            if any(p.suffix.lower() in AUDIO_EXTS for p in files):
+                continue
+            if any(not _is_system_file(p) for p in files):
+                continue
+            for path in files:
+                try:
+                    path.unlink()
+                except OSError:
+                    pass
+            for sub in sorted(
+                [p for p in directory.rglob("*") if p.is_dir()],
+                key=lambda p: -len(p.parts),
+            ):
+                try:
+                    sub.rmdir()
+                except OSError:
+                    pass
+            directory.rmdir()
+            removed += 1
+            logger.info("清理无音频目录：%s", directory)
+        except OSError:
+            continue
+
+    if removed:
+        logger.info("扫描后清理无歌曲目录：%d 个", removed)
+    return removed
 
 
 def _cleanup_orphaned_artists_albums(library_id: int | None = None):

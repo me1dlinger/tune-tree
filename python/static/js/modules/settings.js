@@ -186,10 +186,33 @@ function openSettingsModal() {
     checkRunningTask();
     loadLibrarySettings();
     loadTtmlConfig();
+    loadOrphanCleanupSetting();
 }
 
 function closeSettingsModal() {
     document.getElementById('settings-modal').classList.remove('open');
+}
+
+async function loadOrphanCleanupSetting() {
+    const box = document.getElementById('settings-orphan-cleanup');
+    if (!box) return;
+    try {
+        const data = await GET('/settings/orphan-cleanup');
+        box.checked = data.enabled !== false;
+    } catch (e) {
+        box.checked = true;
+    }
+}
+
+async function updateOrphanCleanup() {
+    const box = document.getElementById('settings-orphan-cleanup');
+    if (!box) return;
+    try {
+        await PUT('/settings/orphan-cleanup', { enabled: box.checked });
+        showToast(box.checked ? '已开启清理' : '已关闭清理', 'success');
+    } catch (e) {
+        showToast('保存失败: ' + (e.message || ''), 'error');
+    }
 }
 
 async function loadLibrarySettings() {

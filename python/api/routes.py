@@ -33,6 +33,7 @@ from flask import (
     send_file,
     send_from_directory,
 )
+from repository.settings_repository import get_setting, set_setting
 from repository.album_repository import ensure_album
 from repository.album_repository import get_album_stats as repo_get_album_stats
 from repository.artist_repository import (
@@ -102,6 +103,7 @@ from repository.track_repository import (
     update_track_by_path,
     update_track_metadata,
 )
+from services import cover_store
 from services.format_service import (
     batch_execute_format,
     batch_preview_format,
@@ -1029,12 +1031,9 @@ MAX_ARTIST_COVER_SIZE = 5 * 1024 * 1024
 @api_bp.route("/api/artists/<int:artist_id>/cover", methods=["GET"])
 @require_auth
 def api_artist_cover_get(artist_id: int):
-    # ensure=False：GET 只读，不应产生创建目录的副作用
-    artist_dir = get_artist_directory_path_by_id(artist_id, ensure=False)
-    if not artist_dir:
-        abort(404)
-    cover_path = Path(artist_dir) / ARTIST_COVER_FILENAME
-    if not cover_path.exists():
+    # 只读：不创建目录；封面可能在真实艺术家目录，也可能在缓存目录
+    cover_path = cover_store.artist_cover_existing(artist_id)
+    if not cover_path:
         abort(404)
 
     file_mtime = int(cover_path.stat().st_mtime)
@@ -1062,9 +1061,8 @@ def api_artist_cover_get(artist_id: int):
 @api_bp.route("/api/artists/<int:artist_id>/cover", methods=["POST"])
 @require_auth
 def api_artist_cover_upload(artist_id: int):
-    artist_dir = get_artist_directory_path_by_id(artist_id)
-    if not artist_dir:
-        return jsonify({"error": "artist directory not found"}), 404
+    if get_artist_by_id(artist_id) is None:
+        return jsonify({"error": "artist not found"}), 404
 
     if "cover" not in request.files:
         return jsonify({"error": "cover file required"}), 400
@@ -1092,8 +1090,11 @@ def api_artist_cover_upload(artist_id: int):
         if img.format != "JPEG":
             img = img.convert("RGB")
 
-        cover_path = Path(artist_dir) / ARTIST_COVER_FILENAME
+        cover_path = cover_store.ensure_parent(cover_store.artist_cover_write_path(artist_id))
         img.save(cover_path, "JPEG", quality=90)
+        from repository.artist_repository import update_artist
+
+        update_artist(artist_id, cover_path=str(cover_path))
 
     except Exception as exc:
         logger.error("artist cover write error %d: %s", artist_id, exc)
@@ -1107,15 +1108,7 @@ def api_artist_cover_upload(artist_id: int):
 @api_bp.route("/api/artists/<int:artist_id>/cover/exists", methods=["GET"])
 @require_auth
 def api_artist_cover_exists(artist_id: int):
-    # ensure=False：存在性检查是只读操作，不应创建目录
-    artist_dir = get_artist_directory_path_by_id(artist_id, ensure=False)
-    if not artist_dir:
-        return jsonify({"exists": False})
-
-    cover_path = Path(artist_dir) / ARTIST_COVER_FILENAME
-    exists = cover_path.exists()
-
-    return jsonify({"exists": exists})
+    return jsonify({"exists": cover_store.artist_cover_existing(artist_id) is not None})
 
 
 @api_bp.route("/api/artists/<int:artist_id>/cover-skip", methods=["POST"])
@@ -1201,13 +1194,8 @@ def api_artists_cover_skipped():
 @api_bp.route("/api/artists/<int:artist_id>/cover", methods=["DELETE"])
 @require_auth
 def api_artist_cover_delete(artist_id: int):
-    # ensure=False：删除时不创建目录（目录不存在说明本来就没有封面）
-    artist_dir = get_artist_directory_path_by_id(artist_id, ensure=False)
-    if not artist_dir:
-        return jsonify({"error": "artist directory not found"}), 404
-
-    cover_path = Path(artist_dir) / ARTIST_COVER_FILENAME
-    if not cover_path.exists():
+    cover_path = cover_store.artist_cover_existing(artist_id)
+    if not cover_path:
         return jsonify({"error": "cover file not found"}), 404
 
     try:
@@ -1229,16 +1217,9 @@ def api_album_cover_get(album_id: int):
     if not album:
         abort(404)
 
-    artist_row = get_artist_by_id(album["artist_id"]) if album["artist_id"] else None
-    if not artist_row:
-        abort(404)
+    cover_path = cover_store.album_cover_existing(album_id)
 
-    album_dir = (
-        require_library_root() / artist_row["dir_name"] / album["dir_name"]
-    )
-    cover_path = album_dir / ALBUM_COVER_FILENAME
-
-    if not cover_path.exists():
+    if cover_path is None:
         first_track = (
             get_db()
             .execute(
@@ -1247,15 +1228,15 @@ def api_album_cover_get(album_id: int):
             )
             .fetchone()
         )
-        if first_track:
-            from utils.metadata import extract_cover_to_file
-
-            if extract_cover_to_file(first_track["path"], str(cover_path)):
-                update_album_repo(album_id, cover_path=str(cover_path))
-            else:
-                abort(404)
-        else:
+        if not first_track:
             abort(404)
+        from utils.metadata import extract_cover_to_file
+
+        target = cover_store.ensure_parent(cover_store.album_cover_write_path(album_id))
+        if not extract_cover_to_file(first_track["path"], str(target)):
+            abort(404)
+        cover_path = target
+        update_album_repo(album_id, cover_path=str(cover_path))
 
     file_mtime = int(cover_path.stat().st_mtime)
     etag = f'"{album_id}-{file_mtime}"'
@@ -1286,14 +1267,8 @@ def api_album_cover_exists(album_id: int):
 
 
 def _artist_cover_exists(artist_id: int) -> bool:
-    """判断艺术家封面文件是否存在（与单条 cover/exists 逻辑一致）
-
-    ensure=False：这是只读判断，绝不能因为“看一眼封面是否存在”而创建目录。
-    """
-    artist_dir = get_artist_directory_path_by_id(artist_id, ensure=False)
-    if not artist_dir:
-        return False
-    return (Path(artist_dir) / ARTIST_COVER_FILENAME).exists()
+    """艺术家是否存在可展示的封面（真实艺术家目录或缓存目录）。"""
+    return cover_store.artist_cover_existing(artist_id) is not None
 
 
 def _album_has_embedded_cover(album_id: int) -> bool:
@@ -1312,22 +1287,12 @@ def _album_has_embedded_cover(album_id: int) -> bool:
 def _album_cover_exists(album_id: int) -> bool:
     """专辑是否有可展示的封面。
 
-    与 GET /api/albums/<id>/cover 的口径保持一致：已有封面文件，或者任意曲目
-    带内嵌封面（GET 会按需提取落盘）。
+    与 GET /api/albums/<id>/cover 的口径保持一致：已有封面文件（真实曲目目录 /
+    旧目录 / 缓存任一），或者任意曲目带内嵌封面（GET 会按需提取落盘）。
     """
-    album = get_album_by_id(album_id)
-    if not album:
+    if get_album_by_id(album_id) is None:
         return False
-    artist_row = get_artist_by_id(album["artist_id"]) if album["artist_id"] else None
-    if not artist_row:
-        return False
-    cover_path = (
-        require_library_root()
-        / artist_row["dir_name"]
-        / album["dir_name"]
-        / ALBUM_COVER_FILENAME
-    )
-    if cover_path.exists():
+    if cover_store.album_cover_existing(album_id) is not None:
         return True
     return _album_has_embedded_cover(album_id)
 
@@ -1395,11 +1360,7 @@ def api_album_cover_upload(album_id: int):
         if img.format != "JPEG":
             img = img.convert("RGB")
 
-        album_dir = (
-            require_library_root() / artist_row["dir_name"] / album["dir_name"]
-        )
-        album_dir.mkdir(parents=True, exist_ok=True)
-        cover_path = album_dir / ALBUM_COVER_FILENAME
+        cover_path = cover_store.ensure_parent(cover_store.album_cover_write_path(album_id))
         img.save(cover_path, "JPEG", quality=90)
 
         update_album_repo(album_id, cover_path=str(cover_path))
@@ -1432,9 +1393,6 @@ def api_artist_scrape_cover(artist_id: int):
             409,
         )
     artist_name = artist_row["name"]
-    artist_dir = get_artist_directory_path_by_id(artist_id)
-    if not artist_dir:
-        return jsonify({"error": "artist directory not found"}), 404
     image_data, successful_artist = scraper.scrape_artist_avatar(artist_name)
 
     if not image_data or len(image_data) < 1000:
@@ -1457,12 +1415,11 @@ def api_artist_scrape_cover(artist_id: int):
         if img.format != "JPEG":
             img = img.convert("RGB")
 
-        cover_path = Path(artist_dir) / ARTIST_COVER_FILENAME
+        cover_path = cover_store.ensure_parent(cover_store.artist_cover_write_path(artist_id))
         img.save(cover_path, "JPEG", quality=90)
-        if not artist_row["cover_path"]:
-            from repository.artist_repository import update_artist
+        from repository.artist_repository import update_artist
 
-            update_artist(artist_id, cover_path=str(cover_path))
+        update_artist(artist_id, cover_path=str(cover_path))
 
     except Exception as exc:
         logger.error("artist cover save error %d: %s", artist_id, exc)
@@ -1617,12 +1574,11 @@ def api_artists_apply_avatar(artist_id: int):
         if img.format != "JPEG":
             img = img.convert("RGB")
 
-        cover_path = Path(artist_dir) / ARTIST_COVER_FILENAME
+        cover_path = cover_store.ensure_parent(cover_store.artist_cover_write_path(artist_id))
         img.save(cover_path, "JPEG", quality=90)
-        if not artist_row["cover_path"]:
-            from repository.artist_repository import update_artist
+        from repository.artist_repository import update_artist
 
-            update_artist(artist_id, cover_path=str(cover_path))
+        update_artist(artist_id, cover_path=str(cover_path))
     except Exception as exc:
         logger.error("artist avatar save error %d: %s", artist_id, exc)
         return jsonify({"error": str(exc)}), 500
@@ -2569,6 +2525,22 @@ def api_files():
     )
 
 
+@api_bp.route("/api/settings/orphan-cleanup", methods=["GET"])
+@require_auth
+def api_orphan_cleanup_get():
+    enabled = (get_setting("cleanup_orphan_dirs", "1") or "1") != "0"
+    return jsonify({"enabled": enabled})
+
+
+@api_bp.route("/api/settings/orphan-cleanup", methods=["PUT"])
+@require_auth
+def api_orphan_cleanup_put():
+    data = request.get_json(force=True, silent=True) or {}
+    enabled = bool(data.get("enabled", True))
+    set_setting("cleanup_orphan_dirs", "1" if enabled else "0")
+    return jsonify({"ok": True, "enabled": enabled})
+
+
 # Stats
 @api_bp.route("/api/stats")
 @require_auth
@@ -2824,10 +2796,6 @@ def api_batch_scrape_covers():
             )
             continue
         artist_name = artist_row["name"]
-        artist_dir = get_artist_directory_path_by_id(aid)
-        if not artist_dir:
-            results.append({"id": aid, "ok": False, "error": "no directory"})
-            continue
         try:
             image_data, successful_artist = scraper.scrape_artist_avatar(artist_name)
             if not image_data or len(image_data) < 1000:
@@ -2849,7 +2817,7 @@ def api_batch_scrape_covers():
                 continue
             if img.format != "JPEG":
                 img = img.convert("RGB")
-            cover_path = Path(artist_dir) / ARTIST_COVER_FILENAME
+            cover_path = cover_store.ensure_parent(cover_store.artist_cover_write_path(aid))
             img.save(cover_path, "JPEG", quality=90)
             from repository.artist_repository import update_artist
 
@@ -3083,40 +3051,21 @@ def api_apply_scraped_metadata(track_id: int):
                         # 1) 库根未配置 → 绝不能用 Path("")（= cwd）当库根；
                         # 2) 只是专辑目录不存在（改过专辑名/人工挪过目录）→ 跳过写专辑封面即可。
                         album_root = get_library_root()
-                        album_dir = (
-                            os.path.join(
-                                str(album_root),
-                                artist_row["dir_name"],
-                                album["dir_name"],
+                        # 封面落盘到真实曲目目录（散在库根时落到缓存目录），
+                        # 不再按标签名在音乐库里新建目录。
+                        if album_root:
+                            from utils.metadata import extract_cover_to_file
+
+                            target = cover_store.ensure_parent(
+                                cover_store.album_cover_write_path(album_id)
                             )
-                            if album_root
-                            else None
-                        )
-                        if album_dir is None:
+                            if extract_cover_to_file(row["path"], str(target)):
+                                update_album_repo(album_id, cover_path=str(target))
+                        else:
                             logger.warning(
                                 "跳过专辑封面落盘：音乐库未配置可用路径（album_id=%s）",
                                 album_id,
                             )
-                        elif not os.path.isdir(album_dir):
-                            # 内嵌封面已经写入成功，这里只跳过“把封面同时落盘到
-                            # 专辑目录”这一步，不影响整体成功（旧写法会 500）。
-                            logger.info("专辑目录不存在，跳过封面落盘：%s", album_dir)
-                        else:
-                            cover_file_path = os.path.join(
-                                album_dir, ALBUM_COVER_FILENAME
-                            )
-                            file_exists = os.path.exists(cover_file_path)
-                            if not album["cover_path"] and not file_exists:
-                                from utils.metadata import extract_cover_to_file
-
-                                if extract_cover_to_file(
-                                    row["path"], cover_file_path
-                                ):
-                                    update_album_repo(
-                                        album_id, cover_path=cover_file_path
-                                    )
-                            elif not album["cover_path"] and file_exists:
-                                update_album_repo(album_id, cover_path=cover_file_path)
 
         # 更新歌词
         lyrics_updated = False
